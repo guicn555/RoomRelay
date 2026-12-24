@@ -8,6 +8,56 @@ namespace SonosStreaming.Tests;
 public class TopologyResolverTests
 {
     [Fact]
+    public void PartialDiscovery_UsesHouseholdRoomsAndFoldsNestedSatellitesIntoTheirCoordinator()
+    {
+        var devices = new List<SonosDevice>
+        {
+            new("Sub Mini", IPAddress.Parse("192.168.1.12"), 1400, "uuid:RINCON_SUB"),
+            new("Right", IPAddress.Parse("192.168.1.13"), 1400, "uuid:RINCON_RIGHT"),
+        };
+        var xml = """
+            <ZoneGroups>
+              <ZoneGroup Coordinator="RINCON_ARC">
+                <ZoneGroupMember UUID="RINCON_ARC" ZoneName="Media Room" Location="http://192.168.1.10:1400/xml/device_description.xml">
+                  <Satellite UUID="RINCON_REAR" ZoneName="Surround"/>
+                </ZoneGroupMember>
+              </ZoneGroup>
+              <ZoneGroup Coordinator="RINCON_BEAM">
+                <ZoneGroupMember UUID="RINCON_BEAM" ZoneName="Living Room" Location="http://192.168.1.11:1400/xml/device_description.xml">
+                  <Satellite UUID="RINCON_SUB" Invisible="1" ZoneName="Sub Mini"/>
+                </ZoneGroupMember>
+              </ZoneGroup>
+              <ZoneGroup Coordinator="RINCON_LEFT">
+                <ZoneGroupMember UUID="RINCON_LEFT" ZoneName="Office" Location="http://192.168.1.14:1400/xml/device_description.xml"/>
+                <ZoneGroupMember UUID="RINCON_RIGHT" Invisible="1" ZoneName="Right"/>
+              </ZoneGroup>
+            </ZoneGroups>
+            """;
+
+        var escaped = System.Security.SecurityElement.Escape(xml)!;
+        var rooms = TopologyResolver.ResolveDevicesFromTopologies(devices, [escaped, escaped]);
+        rooms.Select(d => d.FriendlyName).Should().Equal("Living Room", "Office", "Media Room");
+        rooms[0].Ip.Should().Be(IPAddress.Parse("192.168.1.11"));
+        rooms[2].Udn.Should().Be("uuid:RINCON_ARC");
+
+        // Adding the satellite manually must select its coordinator, even
+        // when an unrelated room is first in the topology response.
+        var manual = TopologyResolver.ResolveDevicesFromTopologies([devices[0]], [xml]);
+        manual.First().Udn.Should().Be("uuid:RINCON_BEAM");
+    }
+
+    [Fact]
+    public void AdditionalRooms_RequireMatchingHouseholdAndUsableCoordinatorLocation()
+    {
+        var device = new SonosDevice("Office", IPAddress.Loopback, 1400, "uuid:RINCON_A");
+        var unrelated = """<ZoneGroup Coordinator="B"><ZoneGroupMember UUID="B" Location="http://192.168.1.5:1400/"/></ZoneGroup>""";
+        var known = """<ZoneGroup Coordinator="RINCON_A"><ZoneGroupMember UUID="RINCON_A" ZoneName="Office"/></ZoneGroup>""";
+        var incomplete = """<ZoneGroup Coordinator="C"><ZoneGroupMember UUID="C" ZoneName="Unknown"/></ZoneGroup>""";
+        TopologyResolver.ResolveDevicesFromTopologies([device], [unrelated, known + incomplete])
+            .Should().Equal(device);
+    }
+
+    [Fact]
     public void ExtractZoneNames_EmptyInput_ReturnsEmpty()
     {
         var result = TopologyResolver.ExtractZoneNames("");
