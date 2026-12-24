@@ -11,6 +11,17 @@ namespace SonosStreaming.Tests;
 
 public sealed class ReliabilityTests
 {
+    [Theory]
+    [InlineData("msedge", true)]
+    [InlineData("MSEdge", true)]
+    [InlineData("msedgewebview2", false)]
+    [InlineData("chrome", false)]
+    [InlineData("firefox", false)]
+    public void DefaultPicker_RecognizesEdgeEvenWithoutAWindow(string processName, bool visible)
+    {
+        Assert.Equal(visible, ProcessLoopbackSource.IsUserFacingProcess(-1, processName, null, null));
+    }
+
     [Fact]
     public void AllOutputs_RequiresWholeSystemAndExplicitOptIn()
     {

@@ -237,6 +237,9 @@ migrates it to WAV PCM on startup. See
 
 ### Per-application capture
 
+- For Microsoft Edge, start playback and select **Per application**.
+  Edge audio sessions appear in the default list. Capture follows the
+  selected process tree and may include multiple tabs.
 - Per-app capture uses Windows process loopback and is best on current Windows
   11 builds.
 - Some browsers, protected media apps, elevated processes, system apps, and

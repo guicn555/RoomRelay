@@ -397,12 +397,15 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         "devenv", "code",
         // Other background
         "onedrive", "teams", "outlook",
-        // Browsers may split audio across processes. Available via Show all.
-        "msedge", "chrome", "firefox", "opera", "brave", "vivaldi"
+        // Other browsers still need playback and isolation testing via Show all.
+        "chrome", "firefox", "opera", "brave", "vivaldi"
     };
 
     private static readonly string[] KnownMediaPlayers = new[]
     {
+        // Edge audio sessions can belong to a windowless child. Match the
+        // exact process name so embedded WebView2 sessions stay separate.
+        "msedge",
         "spotify", "foobar2000", "musicbee", "aimp", "vlc", "winamp", "mediamonkey", "groove",
         "wmplayer", "mediaplayer", "microsoft.media.player", "zunemusic",
         "applemusic", "itunes", "tidal", "qobuz", "deezer", "amazonmusic", "amazon music",
@@ -417,7 +420,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         "youtube music", "yt music", "jriver", "potplayer", "media player classic", "mpc-hc", "mpc-be"
     };
 
-    private static bool IsUserFacingProcess(int pid, string? processName, string? sessionName, string? friendlyName)
+    internal static bool IsUserFacingProcess(int pid, string? processName, string? sessionName, string? friendlyName)
     {
         if (string.IsNullOrEmpty(processName)) return false;
         if (IsKnownMediaProcess(processName) || IsKnownMediaLabel(sessionName) || IsKnownMediaLabel(friendlyName)) return true;

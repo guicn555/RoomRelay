@@ -393,7 +393,7 @@ WASAPI capture thread → PcmFrameF32 → DSP (gain → EQ → delay → volume 
 32. **Per-application capture enumerates only user-facing processes.**
     `EnumerateActiveAudioProcesses` filters out the RoomRelay process
     itself, system services (`svchost`, `dllhost`, etc.), shell/terminal
-    windows, browsers (available under Show all audio sessions), and anything under
+    windows, unverified browsers (available under Show all audio sessions), and anything under
     `C:\Windows`. Only processes with a visible window, a window title,
     or a known media player name are shown. Expired sessions are
     excluded; inactive sessions are included so users can
@@ -575,12 +575,10 @@ Unit tests use xUnit + FluentAssertions + FsCheck. The e2e test
   exist, we can add tests that inject timeouts, empty scan results,
   and SOAP 500 responses without spinning up real HTTP servers.
 
-- **Re-test per-application capture of browsers.** Gotcha 32 hides
-  browsers because they "fail loopback", but that conclusion predates
-  the issue #36 fix, when every per-application capture failed with
-  `E_NOINTERFACE`. Check Chromium and Firefox (whose audio runs in a
-  child process, so the include-tree mode matters) before relaxing the
-  filter.
+- **Re-test other browsers.** Edge playback and isolation from another
+  application were confirmed on Windows 11 after the #36 fix. The picker
+  includes `msedge` even without a window. Verify Chrome and Firefox with
+  simultaneous unrelated audio before enabling them by default.
 
 ### Low priority
 - **Serilog log path discoverability.** The log lives at
