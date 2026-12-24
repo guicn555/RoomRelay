@@ -1,91 +1,77 @@
+using MathNet.Numerics;
 using MathNet.Numerics.IntegralTransforms;
 
 namespace SonosStreaming.Core.Audio.Dsp;
 
+// One producer (the pump). Never mutate a published frame on the UI thread.
 public sealed class SpectrumAnalyzer
 {
-    private readonly int _fftSize = 2048;
-    private readonly int _numBands = 64;
-    private readonly float[] _hannWindow;
-    private readonly float[] _leftAccum;
-    private readonly float[] _rightAccum;
-    private readonly float[] _magnitudes;
-    private readonly float[] _bandLevels;
-    private readonly float[] _targetBandLevels;
-    private int _accumCount;
+    private const int Size = 2048;
+    private const int Bands = 64;
+    private readonly Complex32[] _data = new Complex32[Size];
+    private readonly float[] _window = new float[Size];
+    private readonly int[] _edges = new int[Bands + 1];
+    private uint _rate;
+    private int _count;
+    private volatile float[] _snapshot = new float[Bands];
 
-    public ReadOnlySpan<float> BandLevels => _bandLevels;
+    public ReadOnlySpan<float> BandLevels => _snapshot;
+    public float[] Snapshot => _snapshot;
 
     public SpectrumAnalyzer()
     {
-        _hannWindow = new float[_fftSize];
-        for (int i = 0; i < _fftSize; i++)
-            _hannWindow[i] = 0.5f * (1f - MathF.Cos(2f * MathF.PI * i / _fftSize));
-        _leftAccum = new float[_fftSize];
-        _rightAccum = new float[_fftSize];
-        _magnitudes = new float[_fftSize / 2];
-        _bandLevels = new float[_numBands];
-        _targetBandLevels = new float[_numBands];
+        for (int i = 0; i < Size; i++)
+            _window[i] = 0.5f - 0.5f * MathF.Cos(2 * MathF.PI * i / Size);
     }
 
-    public void Process(ReadOnlySpan<float> samples, ushort channels)
+    public void Reset()
     {
-        if (channels != 2) return;
-        int frames = samples.Length / 2;
-
-        for (int i = 0; i < frames && _accumCount + i < _fftSize; i++)
-        {
-            _leftAccum[_accumCount + i] = samples[i * 2];
-            _rightAccum[_accumCount + i] = samples[i * 2 + 1];
-        }
-        _accumCount += frames;
-
-        if (_accumCount < _fftSize) return;
-        _accumCount = 0;
-
-        var data = new MathNet.Numerics.Complex32[_fftSize];
-        for (int i = 0; i < _fftSize; i++)
-            data[i] = new MathNet.Numerics.Complex32((_leftAccum[i] + _rightAccum[i]) * _hannWindow[i] * 0.5f, 0);
-
-        Fourier.Forward(data, FourierOptions.Matlab);
-
-        for (int i = 0; i < _magnitudes.Length; i++)
-        {
-            float mag = data[i].Magnitude;
-            _magnitudes[i] = mag > 0 ? 20f * MathF.Log10(mag) : FloorDb;
-        }
-
-        ComputeLogBands();
+        _count = 0;
+        _snapshot = new float[Bands];
     }
 
-    private const float FloorDb = -90f;
-    private const float CeilDb = 0f;
-
-    private void ComputeLogBands()
+    public void Process(ReadOnlySpan<float> samples, ushort channels, uint sampleRate = 48000)
     {
-        float minFreq = 20f;
-        float maxFreq = 20000f;
-        float logMin = MathF.Log2(minFreq);
-        float logMax = MathF.Log2(maxFreq);
-        float binHz = 48000f / _fftSize;
-        float dbRange = CeilDb - FloorDb;
-
-        for (int b = 0; b < _numBands; b++)
+        if (channels == 0 || sampleRate == 0) return;
+        if (_rate != sampleRate)
         {
-            float loLog = logMin + (logMax - logMin) * b / _numBands;
-            float hiLog = logMin + (logMax - logMin) * (b + 1) / _numBands;
-            int loBin = Math.Max(1, (int)(MathF.Pow(2, loLog) / binHz));
-            int hiBin = Math.Min(_magnitudes.Length - 1, (int)(MathF.Pow(2, hiLog) / binHz));
-
-            float max = FloorDb;
-            for (int i = loBin; i <= hiBin; i++)
-                max = Math.Max(max, _magnitudes[i]);
-
-            _targetBandLevels[b] = Math.Clamp((max - FloorDb) / dbRange, 0f, 1f);
-            var target = _targetBandLevels[b];
-            var current = _bandLevels[b];
-            var smoothing = target > current ? 0.35f : 0.10f;
-            _bandLevels[b] = current + (target - current) * smoothing;
+            Reset();
+            _rate = sampleRate;
+            for (int i = 0; i <= Bands; i++)
+            {
+                float hz = 20 * MathF.Pow(1000, (float)i / Bands);
+                _edges[i] = Math.Clamp((int)MathF.Ceiling(hz * Size / sampleRate), 1, Size / 2);
+            }
         }
+
+        for (int offset = 0; offset + channels <= samples.Length; offset += channels)
+        {
+            float mono = 0;
+            for (int ch = 0; ch < channels; ch++) mono += samples[offset + ch];
+            _data[_count] = new Complex32(mono / channels * _window[_count], 0);
+            if (++_count < Size) continue;
+            _count = 0;
+            Transform();
+        }
+    }
+
+    private void Transform()
+    {
+        Fourier.Forward(_data, FourierOptions.Matlab);
+        var previous = _snapshot;
+        var next = new float[Bands];
+        for (int b = 0; b < Bands; b++)
+        {
+            float peak = 0;
+            int end = Math.Min(Size / 2, Math.Max(_edges[b] + 1, _edges[b + 1]));
+            for (int i = _edges[b]; i < end; i++)
+                peak = Math.Max(peak, _data[i].Magnitude);
+            // Compensate the Hann window and single-sided spectrum.
+            float db = peak > 0 ? 20 * MathF.Log10(peak * (4f / Size)) : -90;
+            float target = Math.Clamp(1 + db / 90, 0, 1);
+            float delta = target - previous[b];
+            next[b] = previous[b] + delta * (delta > 0 ? 0.35f : 0.10f);
+        }
+        _snapshot = next;
     }
 }

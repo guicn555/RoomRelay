@@ -134,7 +134,7 @@ public sealed class StreamServer : IStreamServer
                 if (line == null || line.Length == 0) break;
                 requestHeaders.Add(line);
             }
-            Log.Debug("Client {Peer} headers: {Headers}", peer, string.Join(" | ", requestHeaders));
+            Log.Debug("Client {Peer} sent {Count} headers", peer, requestHeaders.Count);
 
             if (_format.IsPcm() && requestHeaders.Any(h => h.StartsWith("Range:", StringComparison.OrdinalIgnoreCase)))
             {

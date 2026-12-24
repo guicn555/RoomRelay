@@ -8,10 +8,10 @@ namespace SonosStreaming.Core.State;
 
 public sealed class AppSettings : IDisposable
 {
-    private static readonly string SettingsDir = Path.Combine(
+    private static readonly string DefaultDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "RoomRelay");
-    private static readonly string SettingsPath = Path.Combine(SettingsDir, "settings.json");
+    private string _directory = DefaultDirectory;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -32,6 +32,8 @@ public sealed class AppSettings : IDisposable
     public float EqHighDb { get; set; } = 0.0f;
     public float DelayMsL { get; set; } = 0.0f;
     public float DelayMsR { get; set; } = 0.0f;
+    public bool MutePcOutput { get; set; } = true;
+    public string? LocalBindAddress { get; set; }
     public string? LastSpeakerUdn { get; set; }
     public StreamingFormat StreamingFormat { get; set; } = StreamingFormat.Aac256;
     public StreamingLatencyMode LatencyMode { get; set; } = StreamingLatencyMode.Stable;
@@ -45,13 +47,18 @@ public sealed class AppSettings : IDisposable
         _saveDebounceTimer = new Timer(_ => FlushSave(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    public static AppSettings Load()
+    public AppSettings(string directory) : this() => _directory = directory;
+
+    public static AppSettings Load(string? directory = null)
     {
+        directory ??= DefaultDirectory;
+        var path = Path.Combine(directory, "settings.json");
         try
         {
-            if (!File.Exists(SettingsPath)) return new AppSettings();
-            var json = File.ReadAllText(SettingsPath);
+            if (!File.Exists(path)) return new AppSettings(directory);
+            var json = File.ReadAllText(path);
             var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOpts) ?? new AppSettings();
+            settings._directory = directory;
             settings.ManualSpeakerEndpoints ??= [];
             settings.ProcessPreferences ??= [];
 
@@ -71,7 +78,7 @@ public sealed class AppSettings : IDisposable
         catch (Exception ex)
         {
             Log.Warning(ex, "Failed to load settings");
-            return new AppSettings();
+            return new AppSettings(directory);
         }
     }
 
@@ -91,9 +98,9 @@ public sealed class AppSettings : IDisposable
         {
             try
             {
-                Directory.CreateDirectory(SettingsDir);
+                Directory.CreateDirectory(_directory);
                 var json = JsonSerializer.Serialize(this, JsonOpts);
-                File.WriteAllText(SettingsPath, json);
+                File.WriteAllText(Path.Combine(_directory, "settings.json"), json);
             }
             catch (Exception ex)
             {

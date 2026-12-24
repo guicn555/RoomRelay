@@ -34,9 +34,8 @@ public sealed partial class App : Application
         services.AddSingleton<AppCore>();
         services.AddSingleton<PipelineOptions>();
         services.AddSingleton(_ => AppSettings.Load());
-        services.AddSingleton(sp => new PipelineRunner(
-            sp.GetRequiredService<AppCore>(),
-            sp.GetRequiredService<PipelineOptions>()));
+        services.AddSingleton(sp => new SpeakerNetwork(sp.GetRequiredService<AppSettings>().LocalBindAddress));
+        services.AddSingleton<PipelineRunner>();
         services.AddSingleton<ISsdpDiscovery, SsdpDiscovery>();
         services.AddSingleton<ITopologyResolver, TopologyResolver>();
         services.AddSingleton<SharedGuiBridge>();

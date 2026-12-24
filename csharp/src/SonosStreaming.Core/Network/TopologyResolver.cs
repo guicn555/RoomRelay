@@ -7,7 +7,12 @@ namespace SonosStreaming.Core.Network;
 public sealed class TopologyResolver : ITopologyResolver
 {
     private const string SoapNsZgt = "urn:schemas-upnp-org:service:ZoneGroupTopology:1";
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly HttpClient _http;
+
+    public TopologyResolver(SpeakerNetwork? network = null)
+    {
+        _http = (network ?? new SpeakerNetwork()).CreateClient(TimeSpan.FromSeconds(5));
+    }
 
     // Parses ZoneGroupMember entries out of a ZoneGroupState response and
     // returns a map of UUID (without the "uuid:" prefix) to the user-set
@@ -81,23 +86,31 @@ public sealed class TopologyResolver : ITopologyResolver
         int pos = 0;
         while (pos < groupXml.Length)
         {
-            int memberIdx = groupXml.IndexOf("<ZoneGroupMember", pos, StringComparison.OrdinalIgnoreCase);
+            // Home-theater surrounds and Subs can answer SSDP independently but
+            // appear as nested Satellite elements instead of ZoneGroupMembers.
+            int memberIdx = groupXml.IndexOf('<', pos);
             if (memberIdx < 0) break;
             int memberEnd = groupXml.IndexOf('>', memberIdx);
             if (memberEnd < 0) break;
+            pos = memberEnd + 1;
 
             var attrs = groupXml[memberIdx..memberEnd];
+            var tag = attrs.AsSpan(1);
+            int separator = tag.IndexOfAny(" \t\r\n");
+            if (separator < 0) continue;
+            tag = tag[..separator];
+            bool satellite = tag.Equals("Satellite", StringComparison.OrdinalIgnoreCase);
+            if (!satellite && !tag.Equals("ZoneGroupMember", StringComparison.OrdinalIgnoreCase))
+                continue;
             var uuid = ExtractAttr(attrs, "UUID");
             if (!string.IsNullOrWhiteSpace(uuid))
             {
                 var zoneName = ExtractAttr(attrs, "ZoneName");
                 var location = ExtractAttr(attrs, "Location");
-                var invisible = ExtractAttr(attrs, "Invisible");
+                var invisible = satellite ? "1" : ExtractAttr(attrs, "Invisible");
                 var configuration = ExtractAttr(attrs, "Configuration");
                 members.Add(new SonosZoneMember(uuid, zoneName, location, invisible, configuration));
             }
-
-            pos = memberEnd + 1;
         }
 
         return members;
@@ -163,8 +176,8 @@ public sealed class TopologyResolver : ITopologyResolver
         foreach (var d in devices)
         {
             var deviceUuid = StripUuidPrefix(d.Udn);
-            if (coveredUuids.Contains(deviceUuid) && coveredUuids.Count >= knownUuids.Count)
-                break;
+            if (coveredUuids.Contains(deviceUuid))
+                continue;
 
             try
             {
@@ -214,13 +227,17 @@ public sealed class TopologyResolver : ITopologyResolver
 
         foreach (var topologyXml in topologyXmls)
         {
-            foreach (var group in ExtractZoneGroups(topologyXml))
+            // A single responder reports the whole household. Keep directly
+            // matched groups first so Add by IP selects the requested room.
+            var groups = ExtractZoneGroups(topologyXml);
+            bool Matches(SonosZoneGroup group) => byUuid.ContainsKey(group.CoordinatorUuid)
+                || group.Members.Any(m => byUuid.ContainsKey(m.Uuid));
+            if (!groups.Any(Matches)) continue;
+
+            foreach (var group in groups.OrderByDescending(Matches))
             {
                 foreach (var member in group.Members)
                     coveredUuids.Add(member.Uuid);
-
-                if (!group.Members.Any(m => byUuid.ContainsKey(m.Uuid)) && !byUuid.ContainsKey(group.CoordinatorUuid))
-                    continue;
 
                 if (emittedUuids.Contains(group.CoordinatorUuid))
                     continue;
@@ -255,6 +272,7 @@ public sealed class TopologyResolver : ITopologyResolver
             return null;
 
         var memberNames = group.Members
+            .Where(m => m.Invisible != "1")
             .Select(m => !string.IsNullOrWhiteSpace(m.ZoneName) ? m.ZoneName! : byUuid.GetValueOrDefault(m.Uuid)?.FriendlyName)
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Select(n => n!)

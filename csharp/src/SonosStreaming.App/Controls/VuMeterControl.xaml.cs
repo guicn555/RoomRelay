@@ -10,7 +10,6 @@ public sealed class VuMeterControl : UserControl
 {
     private readonly Rectangle _barL;
     private readonly Rectangle _barR;
-    private readonly DispatcherTimer _timer;
 
     public static readonly DependencyProperty ValueLProperty =
         DependencyProperty.Register(nameof(ValueL), typeof(float), typeof(VuMeterControl), new PropertyMetadata(0f, OnValueChanged));
@@ -78,9 +77,7 @@ public sealed class VuMeterControl : UserControl
 
         Content = grid;
 
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        _timer.Tick += UpdateBars;
-        _timer.Start();
+        SizeChanged += (_, _) => UpdateBars(null, null);
     }
 
     private static void OnValueChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

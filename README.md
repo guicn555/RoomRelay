@@ -205,15 +205,41 @@ migrates it to WAV PCM on startup. See
 - Keep the PC and Sonos on the same subnet/VLAN when possible. SSDP discovery
   often fails across guest networks, VLAN boundaries, and some mesh isolation
   modes.
-- Disable VPNs or split-tunnel rules that hijack local multicast traffic.
+- If SSDP sees speakers but cannot read their descriptions with a VPN active,
+  quit RoomRelay from the tray. In `%APPDATA%\RoomRelay\settings.json` add
+  `"LocalBindAddress": "192.168.1.141"` as a top-level property, using **your
+  PC's current LAN address**, then relaunch. This pins discovery, device lookup,
+  SOAP control and the stream listener to that address. If multicast is blocked,
+  try **Add by IP**. A VPN may still block LAN access. Update the value after an
+  address change or remove it to restore automatic routing.
 - Use **Add by IP** if discovery misses a room. Most Sonos speakers expose the
   device-description endpoint on port `1400`.
 - Create a diagnostics package when reporting problems. It includes network
   adapters, selected room, local stream IP, format, latency mode, and timing
   counters.
 
+### Connected but silent
+
+- If Sonos goes silent when RoomRelay mutes Windows, stop streaming, uncheck
+  **Mute PC output** under Source, make sure Windows is unmuted and restart.
+  This preference is saved. Both PC and Sonos may play with a delay between them.
+  Mute affects all local apps, even during per-application capture.
+- To keep the PC muted on supported Windows builds, try **Whole system →
+  Capture all outputs (compatibility mode)**. This uses process loopback
+  excluding RoomRelay instead of the default endpoint. It can capture apps
+  on **all** outputs, including calls and notifications. Only the default
+  output is muted. This option resets on launch and does not apply to
+  per-application capture. Sonos buffering still adds playback delay.
+- For `0x88890004`, RoomRelay retries the default output once. If Windows still
+  reports it unavailable, choose an active output in Windows Sound settings
+  and press **Start**. Changing the playback device during system capture
+  requires restarting the stream.
+
 ### Per-application capture
 
+- For Microsoft Edge, start playback and select **Per application**.
+  Edge audio sessions appear in the default list. Capture follows the
+  selected process tree and may include multiple tabs.
 - Per-app capture uses Windows process loopback and is best on current Windows
   11 builds.
 - Some browsers, protected media apps, elevated processes, system apps, and
@@ -223,8 +249,8 @@ migrates it to WAV PCM on startup. See
 - Enable **Show all audio sessions** to reveal advanced entries that RoomRelay
   normally hides. These entries can help diagnose empty-list reports, but some
   of them may still fail Windows process-loopback capture.
-- Use **Whole system** mode when the target app does not appear or cannot be
-  captured per-application.
+- If app capture fails, RoomRelay stops. Select **Whole system** and press
+  **Start** only if you intend to share all PC audio, including calls and alerts.
 - RoomRelay remembers the last selected app by process name and restores that
   app's preferred format and latency mode when it appears again.
 - Diagnostics packages include the latest per-app enumeration counts, including
@@ -265,9 +291,7 @@ migrates it to WAV PCM on startup. See
 - **Pushes** the stream URL to the chosen speaker via UPnP SOAP
   (`SetAVTransportURI` with the `x-rincon-mp3radio://` prefix, then
   `Play`).
-- **Mutes** the default render endpoint while streaming so the room
-  doesn't hear PC audio twice (loopback captures pre-mute, so Sonos
-  still gets data).
+- **Optionally mutes** the PC output and restores the original endpoint on stop.
 - **Paces the output against a wall clock.** WASAPI loopback delivers nothing
   at all while the PC is silent, and a busy machine can drop capture buffers,
   so the stream would otherwise run slowly short of real time until the

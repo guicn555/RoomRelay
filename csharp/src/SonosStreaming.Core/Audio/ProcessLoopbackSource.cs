@@ -29,6 +29,21 @@ public enum ProcessLoopbackMode
     ExcludeProcessTree,
 }
 
+public readonly record struct ProcessCaptureTarget(int Pid, ProcessLoopbackMode Mode)
+{
+    // The compatibility option must never widen a selected application to all outputs.
+    public static ProcessCaptureTarget? Resolve(State.Selection selection, bool allOutputs)
+    {
+        if (selection.Source == State.AudioSourceSelection.Process)
+        {
+            if (selection.ProcessSelection is not { Pid: > 0 } process)
+                throw new InvalidOperationException("Select an application before starting per-application capture.");
+            return new(process.Pid, ProcessLoopbackMode.IncludeProcessTree);
+        }
+        return allOutputs ? new(Environment.ProcessId, ProcessLoopbackMode.ExcludeProcessTree) : null;
+    }
+}
+
 // Captures audio played by a specific process using the Windows 10 21H2+
 // process loopback API (ActivateAudioInterfaceAsync with VAD\Process_Loopback).
 public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
@@ -85,7 +100,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
 
     private void StartCore()
     {
-        var client = ActivateSync();
+        var client = _audioClient = ActivateSync();
 
         var wfx = new WAVEFORMATEX
         {
@@ -113,7 +128,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         {
             throw new InvalidOperationException(
                 $"This application (pid={_pid}) cannot be captured per-application. "
-                + "Browsers, system apps, and protected/elevated processes are not supported by Windows process loopback. "
+                + "Windows may isolate browser, system, protected or elevated audio sessions. "
                 + "Switch to 'Whole system' capture mode instead.", ice);
         }
 
@@ -382,12 +397,15 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         "devenv", "code",
         // Other background
         "onedrive", "teams", "outlook",
-        // Browsers (loopback fails on most)
-        "msedge", "chrome", "firefox", "opera", "brave", "vivaldi"
+        // Other browsers still need playback and isolation testing via Show all.
+        "chrome", "firefox", "opera", "brave", "vivaldi"
     };
 
     private static readonly string[] KnownMediaPlayers = new[]
     {
+        // Edge audio sessions can belong to a windowless child. Match the
+        // exact process name so embedded WebView2 sessions stay separate.
+        "msedge",
         "spotify", "foobar2000", "musicbee", "aimp", "vlc", "winamp", "mediamonkey", "groove",
         "wmplayer", "mediaplayer", "microsoft.media.player", "zunemusic",
         "applemusic", "itunes", "tidal", "qobuz", "deezer", "amazonmusic", "amazon music",
@@ -402,7 +420,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         "youtube music", "yt music", "jriver", "potplayer", "media player classic", "mpc-hc", "mpc-be"
     };
 
-    private static bool IsUserFacingProcess(int pid, string? processName, string? sessionName, string? friendlyName)
+    internal static bool IsUserFacingProcess(int pid, string? processName, string? sessionName, string? friendlyName)
     {
         if (string.IsNullOrEmpty(processName)) return false;
         if (IsKnownMediaProcess(processName) || IsKnownMediaLabel(sessionName) || IsKnownMediaLabel(friendlyName)) return true;

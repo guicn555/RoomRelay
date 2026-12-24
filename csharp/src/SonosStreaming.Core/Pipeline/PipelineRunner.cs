@@ -47,6 +47,21 @@ public sealed class PipelineRunner : IDisposable
     private long _lastCaptureDroppedSampleFrames;
     private uint _lastCaptureRate;
 
+    private readonly SpeakerNetwork _network;
+    public SonosController Controller { get; }
+    public bool MutePcOutput { get; set; } = true;
+    public bool CaptureAllOutputs { get; set; }
+    public volatile bool AnalyzeSpectrum;
+    private long _lastSignalTick;
+    public bool HasRecentSignal
+    {
+        get
+        {
+            var tick = Interlocked.Read(ref _lastSignalTick);
+            return tick != 0 && Environment.TickCount64 - tick < 2000;
+        }
+    }
+
     public GainStage GainStage => _gainStage;
     public BalanceStage BalanceStage => _balanceStage;
     public VolumeStage VolumeStage => _volumeStage;
@@ -116,9 +131,11 @@ public sealed class PipelineRunner : IDisposable
     /// </summary>
     public event EventHandler? NoClientConnected;
 
-    public PipelineRunner(AppCore core, PipelineOptions? options = null)
+    public PipelineRunner(AppCore core, PipelineOptions? options = null, SpeakerNetwork? network = null)
     {
         _core = core;
+        _network = network ?? new SpeakerNetwork();
+        Controller = new SonosController(_network);
         _options = options ?? new PipelineOptions();
         _gainStage = new GainStage();
         _balanceStage = new BalanceStage();
@@ -137,44 +154,45 @@ public sealed class PipelineRunner : IDisposable
         var token = _cts.Token;
 
         var selection = _core.Selection;
-        if (selection.Source == AudioSourceSelection.Process && selection.ProcessSelection == null)
-            throw new InvalidOperationException("Select an application before starting per-application capture.");
+        var captureTarget = ProcessCaptureTarget.Resolve(selection, CaptureAllOutputs);
 
-        var localIp = LocalIpResolver.PickLocalIpFor(device.Ip);
+        Interlocked.Exchange(ref _lastSignalTick, 0);
+        _spectrumAnalyzer.Reset();
+        var localIp = _network.StreamAddress(device.Ip);
         CurrentLocalIp = localIp;
         _streamServer = new StreamServer(_broadcast, _options.HttpPort, Format, localIp);
         _streamServer.Start();
         Log.Information("Pipeline latency mode: {LatencyMode}, captureBuffer={CaptureBufferMs} ms, pcmFlushBytes={PcmFlushBytes}",
             LatencyMode, LatencyMode.CaptureBufferMs(), LatencyMode.PcmFlushBytes());
 
-        if (selection.Source == AudioSourceSelection.Process && selection.ProcessSelection != null)
+        if (captureTarget is { } target)
         {
-            Log.Information("Starting process loopback for pid={Pid} name={Name} on OS build {Build}",
-                selection.ProcessSelection.Pid, selection.ProcessSelection.Name, Environment.OSVersion.Version.Build);
+            Log.Information("Starting process loopback for pid={Pid} mode={Mode} on OS build {Build}",
+                target.Pid, target.Mode, Environment.OSVersion.Version.Build);
             if (!ProcessLoopbackSource.IsSupported(out var reason))
                 throw new InvalidOperationException(reason);
 
-            Log.Information("Creating process loopback source for pid={Pid} name={Name}",
-                selection.ProcessSelection.Pid, selection.ProcessSelection.Name);
             try
             {
-                var plb = new ProcessLoopbackSource(selection.ProcessSelection.Pid, captureBufferMs: LatencyMode.CaptureBufferMs());
-                plb.Start();
+                var plb = new ProcessLoopbackSource(target.Pid, target.Mode, LatencyMode.CaptureBufferMs());
                 _audioSource = plb;
+                plb.Start();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                throw new InvalidOperationException(
-                    $"Could not capture audio from \"{selection.ProcessSelection.Name}\" (pid={selection.ProcessSelection.Pid}). " +
-                    $"The application may not be playing audio yet, or it may be protected. " +
-                    $"Switch to 'Whole system' capture or try again after the app produces sound.", ex);
+                throw new InvalidOperationException(target.Mode == ProcessLoopbackMode.ExcludeProcessTree
+                    ? "Could not capture all outputs. Turn off compatibility mode and try again."
+                    : $"Could not capture audio from \"{selection.ProcessSelection?.Name}\". The app may be silent or protected.", ex);
             }
         }
         else
         {
-            var wsl = new WasapiLoopbackSource(LatencyMode.CaptureBufferMs());
-            wsl.Start();
-            _audioSource = wsl;
+            _audioSource = await AudioDeviceFailure.OpenAsync(() =>
+            {
+                var source = new WasapiLoopbackSource(LatencyMode.CaptureBufferMs());
+                try { source.Start(); return source; }
+                catch { source.Dispose(); throw; }
+            }, token).ConfigureAwait(false);
         }
 
         var mix = _audioSource.MixFormat;
@@ -228,7 +246,7 @@ public sealed class PipelineRunner : IDisposable
                         noClientWarningRaised = true;
                         Log.Warning("No Sonos client connected after {Ms:F0} ms. The speaker did not fetch {Url}; check Windows Firewall inbound access for RoomRelay, network/VLAN isolation, and that {LocalIp}:8000 is reachable from the speaker.",
                             (DateTime.UtcNow - _pipelineStart).TotalMilliseconds,
-                            CurrentStreamUrl ?? "the stream URL",
+                            StreamPrivacy.Redact(CurrentStreamUrl ?? "the stream URL"),
                             CurrentLocalIp);
                         NoClientConnected?.Invoke(this, EventArgs.Empty);
                     }
@@ -238,40 +256,37 @@ public sealed class PipelineRunner : IDisposable
             ClientCount = 0;
         }, token);
 
-        try
+        var endpoint = _audioSource as WasapiLoopbackSource;
+        if (MutePcOutput)
         {
-            _muteGuard = new EndpointMuteGuard();
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Could not mute default render endpoint");
+            try { _muteGuard = new EndpointMuteGuard(endpoint?.EndpointId); }
+            catch (Exception ex) { Log.Warning(ex, "Could not mute default render endpoint"); }
         }
 
-        try
+        if (endpoint != null)
         {
-            _endpointMonitor = new AudioEndpointMonitor();
+            _endpointMonitor = new AudioEndpointMonitor(endpoint.EndpointId, mix);
             _endpointMonitor.FormatChanged += (_, _) => FormatChanged?.Invoke(this, EventArgs.Empty);
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Could not start endpoint format monitor");
         }
 
         var port = _streamServer.LocalEndPoint.Port;
         var streamUrl = _streamServer.StreamUrl($"{SsdpDiscovery.FormatHost(localIp)}:{port}");
         CurrentStreamUrl = streamUrl;
         Log.Information("Instructing {Name} to stream from {Url} format={Format} contentType={ContentType} radioScheme={RadioScheme}",
-            device.FriendlyName, streamUrl, Format, Format.ContentType(), !Format.IsPcm());
+            device.FriendlyName, StreamPrivacy.Redact(streamUrl), Format, Format.ContentType(), !Format.IsPcm());
 
-        var sonos = new SonosController();
         _sonosInstructed = true;
-        await sonos.SetUriAndPlayAsync(device, streamUrl, ct, useRadioScheme: !Format.IsPcm(), contentType: Format.MetadataMimeType(), metadataTitle: BuildMetadataTitle(selection, device)).ConfigureAwait(false);
+        await Controller.SetUriAndPlayAsync(device, streamUrl, ct, useRadioScheme: !Format.IsPcm(), contentType: Format.MetadataMimeType(), metadataTitle: BuildMetadataTitle(selection, device)).ConfigureAwait(false);
     }
 
     public async Task StopAsync(SonosDevice? device)
     {
         var t0 = DateTime.UtcNow;
         _cts?.Cancel();
+
+        // Release the local mute before any network shutdown can block or fail.
+        _muteGuard?.Dispose();
+        _muteGuard = null;
 
         // Freeze the output clock before the capture source goes away, or the
         // governor keeps counting wall-clock time against a disposed source and
@@ -288,7 +303,7 @@ public sealed class PipelineRunner : IDisposable
         {
             sonosStop = Task.Run(async () =>
             {
-                try { await new SonosController().StopAsync(device).ConfigureAwait(false); }
+                try { await Controller.StopAsync(device).ConfigureAwait(false); }
                 catch (Exception ex) { Log.Warning(ex, "Failed to stop Sonos"); }
             });
         }
@@ -304,14 +319,14 @@ public sealed class PipelineRunner : IDisposable
             _lastCaptureRate = CurrentMixFormat?.SampleRate ?? 0;
         }
         _audioSource?.Dispose();
-        _audioSource = null;
 
         if (_pumpTask != null)
         {
             try { await _pumpTask.ConfigureAwait(false); } catch { }
             _pumpTask = null;
         }
-
+        _audioSource = null;
+        _spectrumAnalyzer.Reset();
         // The pump owns and disposes Media Foundation objects on its own
         // thread. They should already be null after the awaited pump exit.
 
@@ -328,9 +343,6 @@ public sealed class PipelineRunner : IDisposable
             _streamServer.Dispose();
             _streamServer = null;
         }
-
-        _muteGuard?.Dispose();
-        _muteGuard = null;
 
         _endpointMonitor?.Dispose();
         _endpointMonitor = null;
@@ -425,7 +437,14 @@ public sealed class PipelineRunner : IDisposable
                         Log.Information("Pump iter {Iter}: frame {Samples} samples @ {Rate} Hz / {Ch} ch", iter, frame.Samples.Length, frame.SampleRate, frame.Channels);
 
                     var samples = frame.Samples.AsSpan();
-                    _spectrumAnalyzer.Process(samples, frame.Channels);
+                    if (AnalyzeSpectrum)
+                        _spectrumAnalyzer.Process(samples, frame.Channels, frame.SampleRate);
+                    foreach (var sample in samples)
+                    {
+                        if (MathF.Abs(sample) <= 0.0001f) continue;
+                        Interlocked.Exchange(ref _lastSignalTick, Environment.TickCount64);
+                        break;
+                    }
                     _gainStage.Apply(samples, frame.Channels);
                     _balanceStage.Apply(samples, frame.Channels);
                     _equalizer.Process(samples, frame.Channels);
@@ -559,6 +578,7 @@ public sealed class PipelineRunner : IDisposable
     public void Dispose()
     {
         _cts?.Cancel();
+        Controller.Dispose();
         _audioSource?.Dispose();
         // The pump owns Media Foundation objects; disposing them from here
         // can cross COM apartments and crash native MFTs.
