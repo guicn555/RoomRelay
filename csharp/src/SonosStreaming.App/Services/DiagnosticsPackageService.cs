@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using SonosStreaming.Core.Audio;
+using SonosStreaming.Core.Network;
 using SonosStreaming.Core.Pipeline;
 using SonosStreaming.Core.State;
 
@@ -75,8 +76,10 @@ public sealed class DiagnosticsPackageService
         if (!File.Exists(path)) return;
         var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var output = entry.Open();
-        input.CopyTo(output);
+        using var reader = new StreamReader(input);
+        using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+            writer.WriteLine(StreamPrivacy.Redact(line));
     }
 
     private static void AddText(ZipArchive archive, string entryName, string contents)
@@ -84,7 +87,7 @@ public sealed class DiagnosticsPackageService
         var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
         using var stream = entry.Open();
         using var writer = new StreamWriter(stream, Encoding.UTF8);
-        writer.Write(contents);
+        writer.Write(StreamPrivacy.Redact(contents));
     }
 
     private static string BuildDiagnostics(
@@ -148,7 +151,11 @@ public sealed class DiagnosticsPackageService
         sb.AppendLine();
         sb.AppendLine($"Clients: {pipeline.ClientCount}");
         sb.AppendLine($"Local stream IP: {pipeline.CurrentLocalIp?.ToString() ?? "n/a"}");
-        sb.AppendLine($"Stream URL: {pipeline.CurrentStreamUrl ?? "n/a"}");
+        sb.AppendLine($"Configured local address: {settings.LocalBindAddress ?? "automatic"}");
+        sb.AppendLine($"Mute PC output: {settings.MutePcOutput}");
+        sb.AppendLine($"Capture all outputs (last start): {pipeline.CaptureAllOutputs}");
+        sb.AppendLine($"Default output muted: {(EndpointMuteGuard.TryGetDefaultRenderMuteState(out var muted) ? muted.ToString() : "unknown")}");
+        sb.AppendLine($"Input signal in last two seconds: {pipeline.HasRecentSignal}");
         sb.AppendLine($"Frames emitted: {pipeline.FramesEmitted}");
         sb.AppendLine($"Slow stream writes: {pipeline.SlowWriteCount}");
         sb.AppendLine($"Dropped stream subscribers: {pipeline.Broadcast.DroppedSubscribers}");

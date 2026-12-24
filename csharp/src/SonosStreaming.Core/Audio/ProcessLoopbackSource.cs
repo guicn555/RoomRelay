@@ -29,6 +29,21 @@ public enum ProcessLoopbackMode
     ExcludeProcessTree,
 }
 
+public readonly record struct ProcessCaptureTarget(int Pid, ProcessLoopbackMode Mode)
+{
+    // The compatibility option must never widen a selected application to all outputs.
+    public static ProcessCaptureTarget? Resolve(State.Selection selection, bool allOutputs)
+    {
+        if (selection.Source == State.AudioSourceSelection.Process)
+        {
+            if (selection.ProcessSelection is not { Pid: > 0 } process)
+                throw new InvalidOperationException("Select an application before starting per-application capture.");
+            return new(process.Pid, ProcessLoopbackMode.IncludeProcessTree);
+        }
+        return allOutputs ? new(Environment.ProcessId, ProcessLoopbackMode.ExcludeProcessTree) : null;
+    }
+}
+
 // Captures audio played by a specific process using the Windows 10 21H2+
 // process loopback API (ActivateAudioInterfaceAsync with VAD\Process_Loopback).
 public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
@@ -85,7 +100,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
 
     private void StartCore()
     {
-        var client = ActivateSync();
+        var client = _audioClient = ActivateSync();
 
         var wfx = new WAVEFORMATEX
         {
@@ -113,7 +128,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         {
             throw new InvalidOperationException(
                 $"This application (pid={_pid}) cannot be captured per-application. "
-                + "Browsers, system apps, and protected/elevated processes are not supported by Windows process loopback. "
+                + "Windows may isolate browser, system, protected or elevated audio sessions. "
                 + "Switch to 'Whole system' capture mode instead.", ice);
         }
 
@@ -382,7 +397,7 @@ public sealed unsafe class ProcessLoopbackSource : WasapiCaptureBase
         "devenv", "code",
         // Other background
         "onedrive", "teams", "outlook",
-        // Browsers (loopback fails on most)
+        // Browsers may split audio across processes. Available via Show all.
         "msedge", "chrome", "firefox", "opera", "brave", "vivaldi"
     };
 

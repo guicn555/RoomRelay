@@ -39,10 +39,32 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial int ClientCount { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ClientStatusLabel))]
+    public partial bool InputSilent { get; set; }
+
+    [ObservableProperty]
+    public partial bool MutePcOutput { get; set; }
+
+    // Require a fresh opt-in on each launch because this includes other outputs.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceStatusLabel))]
+    public partial bool CaptureAllOutputs { get; set; }
+
+    partial void OnMutePcOutputChanged(bool value)
+    {
+        Settings.MutePcOutput = value;
+        Settings.Save();
+    }
+
+    public bool SpectrumInView { get; set; }
+    public volatile bool WindowVisible;
+
     public string ClientStatusLabel => StateLabel == "Streaming"
         ? ClientCount switch
         {
             0 => "Waiting for speaker...",
+            _ when InputSilent => MutePcOutput ? "No input · Try turning off Mute PC output" : "Connected · No input audio",
             1 => "1 Sonos client connected",
             _ => $"{ClientCount} Sonos clients connected",
         } + (SelectedSpeaker != null ? $" ({SelectedSpeaker.Ip})" : "")
@@ -164,7 +186,9 @@ public sealed partial class MainViewModel : ObservableObject
                 return "Select an application before starting per-application capture.";
             if (IsProcessSourceSelected)
                 return "If capture fails, the app may be protected, elevated, browser-isolated, or not producing audio yet. Switch to Whole system as fallback.";
-            return "";
+            return CaptureAllOutputs
+                ? "Shares apps on every output, including calls and notifications. Only the default output can be muted."
+                : "Shares all audio on the default PC output, including calls and notifications.";
         }
     }
 
@@ -211,7 +235,7 @@ public sealed partial class MainViewModel : ObservableObject
     public string LatencyModeLabel => SelectedLatencyMode.DisplayName();
     public bool CanSelectLatencyMode => SelectedFormat.IsPcm() && IsNotStreaming;
 
-    public bool IsNotStreaming => StateLabel != "Streaming";
+    public bool IsNotStreaming => StateLabel == "Idle";
 
     private readonly ISsdpDiscovery _discovery;
     private readonly ITopologyResolver _topology;
@@ -234,6 +258,7 @@ public sealed partial class MainViewModel : ObservableObject
         _dq = DispatcherQueue.GetForCurrentThread();
         Pipeline = pipeline;
         Settings = settings;
+        MutePcOutput = settings.MutePcOutput;
         _discovery = discovery;
         _topology = topology;
         StateLabel = "Idle";
@@ -288,18 +313,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // Raised on the endpoint monitor's timer thread; see RunOnUiThread.
-    private void OnFormatChanged(object? sender, EventArgs e) => RunOnUiThread(HandleFormatChangedAsync);
-
-    private async Task HandleFormatChangedAsync()
-    {
-        Log.Warning("Audio endpoint format changed; stopping stream");
-        var speaker = _core.Selection.Speaker;
-        try { await Pipeline.StopAsync(speaker); } catch { }
-        try { _core.BeginStop(); _core.FinishStop(); } catch { }
-        ErrorMessage = "Audio format changed. Please restart the stream.";
-        ShowNotification("Stream Error", ErrorMessage, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
-        StateLabel = "Idle";
-    }
+    private void OnFormatChanged(object? sender, EventArgs e) =>
+        OnPumpCrashed(sender, new InvalidOperationException("Windows output or audio format changed. Check the selected output and press Start again."));
 
     partial void OnClientCountChanged(int value)
     {
@@ -308,7 +323,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnNoClientConnected(object? sender, EventArgs e)
     {
-        var streamUrl = Pipeline.CurrentStreamUrl ?? "the RoomRelay stream URL";
+        var streamUrl = StreamPrivacy.Redact(Pipeline.CurrentStreamUrl ?? "the RoomRelay stream URL");
         var message = $"The selected Sonos room has not connected to {streamUrl}. Allow RoomRelay through Windows Firewall for private networks, then check that the PC and speaker are on the same reachable LAN/VLAN.";
         Log.Warning("No Sonos client connected warning shown: {Message}", message);
 
@@ -345,6 +360,8 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task StartPipelineAsync(SonosDevice speaker)
     {
         _pumpCrashDuringStart = null;
+        Pipeline.MutePcOutput = MutePcOutput;
+        Pipeline.CaptureAllOutputs = !IsProcessSourceSelected && CaptureAllOutputs;
         await Pipeline.StartAsync(speaker, CancellationToken.None);
         if (_pumpCrashDuringStart is { } crash)
         {
@@ -514,7 +531,7 @@ public sealed partial class MainViewModel : ObservableObject
             try
             {
                 await Task.Delay(350, token).ConfigureAwait(false);
-                await new SonosController().SetVolumeAsync(speaker, volume, token).ConfigureAwait(false);
+                await Pipeline.Controller.SetVolumeAsync(speaker, volume, token).ConfigureAwait(false);
                 if (version == Interlocked.Read(ref _sonosVolumeUserVersion))
                     SetSonosVolumeStatus($"Set Sonos volume to {volume}%");
                 Log.Information("Set Sonos volume for {Speaker} to {Volume}", speaker.FriendlyName, volume);
@@ -540,7 +557,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         StartCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SourceStatusLabel));
-        if (value != null)
+        if (value != null && IsProcessSourceSelected && IsNotStreaming)
         {
             Settings.LastProcessName = value.Name;
             ApplyProcessPreference(value.Name);
@@ -566,9 +583,7 @@ public sealed partial class MainViewModel : ObservableObject
             return; // Already stopping or stopped.
 
         Log.Error(ex, "Pipeline crashed; stopping");
-        var speaker = _core.Selection.Speaker;
-        try { await Pipeline.StopAsync(speaker); } catch { }
-        try { _core.BeginStop(); _core.FinishStop(); } catch { }
+        await StopAsync();
         ErrorMessage = ex.Message;
         ShowNotification("Stream Error", ErrorMessage, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
         StateLabel = "Idle";
@@ -605,8 +620,14 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 try
                 {
-                    var enumeration = ProcessLoopbackSource.EnumerateActiveAudioProcessesWithDiagnostics(ShowAllAudioSessions);
-                    _dq?.TryEnqueue(() => SyncAudioProcessEnumeration(enumeration));
+                    if (WindowVisible && IsProcessSourceSelected && IsNotStreaming)
+                    {
+                        var enumeration = ProcessLoopbackSource.EnumerateActiveAudioProcessesWithDiagnostics(ShowAllAudioSessions);
+                        _dq?.TryEnqueue(() =>
+                        {
+                            if (IsProcessSourceSelected && IsNotStreaming) SyncAudioProcessEnumeration(enumeration);
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -742,9 +763,12 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var previousUdn = SelectedSpeaker?.Udn ?? _core.Selection.Speaker?.Udn ?? Settings.LastSpeakerUdn;
         List<SonosDevice> raw = new();
+        string? scanProblem = null;
         try
         {
             raw = await _discovery.ScanAsync(3000);
+            if (raw.Count == 0 && _discovery is SsdpDiscovery { LastLocationCount: > 0 })
+                scanProblem = "Speakers responded, but RoomRelay could not read device descriptions. Check VPN routing, LocalBindAddress and TCP port 1400.";
             DiscoveryStatus = raw.Count == 0
                 ? "No Sonos rooms found. Check that this PC and Sonos are on the same network, allow the firewall prompt, or add a room by IP."
                 : $"Found {raw.Count} Sonos device{(raw.Count == 1 ? "" : "s")}. Resolving rooms...";
@@ -752,7 +776,8 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             Log.Warning(ex, "SSDP scan failed");
-            DiscoveryStatus = "Discovery failed. Check network access or add a room by IP.";
+            scanProblem = ex is InvalidOperationException ? ex.Message : "Discovery failed. Check network access or add a room by IP.";
+            DiscoveryStatus = scanProblem;
         }
 
         var manual = await LookupSavedManualSpeakersAsync();
@@ -764,7 +789,7 @@ public sealed partial class MainViewModel : ObservableObject
         _core.SetDiscovered(resolved);
         Log.Information("Discovered {Count} speaker(s)", resolved.Count);
         DiscoveryStatus = resolved.Count == 0
-            ? "No rooms available. Check that Sonos is powered on and reachable, then Rescan or Add by IP."
+            ? scanProblem ?? "No rooms available. Check that Sonos is powered on and reachable, then Rescan or Add by IP."
             : $"Found {resolved.Count} room{(resolved.Count == 1 ? "" : "s")}.";
 
         // Re-select by identity because the collection is rebuilt on every scan.
@@ -837,7 +862,7 @@ public sealed partial class MainViewModel : ObservableObject
             Log.Warning(ex, "Manual speaker lookup failed for {Ip}:{Port}", ip, port);
             ManualSpeakerStatus = ex is InvalidOperationException && !string.IsNullOrWhiteSpace(ex.Message)
                 ? ex.Message
-                : $"Could not reach {ip}:{port}. Check the IP address, port 1400, firewall, VLAN, and that the device is a Sonos speaker.";
+                : $"Could not reach {ip}:{port}. Check port {port}, firewall, VPN routing and LocalBindAddress.";
         }
     }
 
@@ -1070,7 +1095,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var versionAtRefreshStart = Interlocked.Read(ref _sonosVolumeUserVersion);
-            var controller = new SonosController();
+            var controller = Pipeline.Controller;
             // Capture each group member's current level first, so later
             // SetGroupVolume calls scale the whole group and keep the rooms'
             // relative levels intact (issue #30).
@@ -1106,6 +1131,10 @@ public sealed partial class MainViewModel : ObservableObject
 
         try
         {
+            // Commit the exact visible choice. Never broaden a failed process capture.
+            var process = IsProcessSourceSelected ? SelectedProcess : null;
+            _core.SetSource(IsProcessSourceSelected ? AudioSourceSelection.Process : AudioSourceSelection.WholeSystem,
+                process == null ? null : new AudioSourceProcessSelection { Pid = process.Pid, Name = process.DisplayName });
             _core.BeginStart();
         }
         catch (InvalidOperationException ex)
@@ -1132,13 +1161,10 @@ public sealed partial class MainViewModel : ObservableObject
             try { await Pipeline.StopAsync(speaker); } catch { }
             try { _core.BeginStop(); _core.FinishStop(); } catch { }
 
-            if (IsProcessSourceSelected && IsPerApplicationCaptureFailure(ex))
-            {
-                if (await TryStartWholeSystemFallbackAsync(speaker, ex))
-                    return;
-            }
-
-            ShowNotification("Stream Error", ex.Message, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
+            var message = IsProcessSourceSelected
+                ? $"{ex.Message} Retry or explicitly select Whole system to share all PC audio."
+                : ex.Message;
+            ShowNotification("Stream Error", message, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
             StateLabel = "Idle";
             OnPropertyChanged(nameof(SelectedSpeakerLabel));
         }
@@ -1200,64 +1226,6 @@ public sealed partial class MainViewModel : ObservableObject
             try { _core.FinishStop(); } catch { }
             StateLabel = "Idle";
         }
-    }
-
-    private async Task<bool> TryStartWholeSystemFallbackAsync(SonosDevice speaker, Exception originalError)
-    {
-        var failedSource = SelectedProcess?.DisplayName ?? SelectedProcess?.Name ?? "the selected application";
-        Log.Warning(originalError, "Per-application capture failed for {Source}; retrying with whole-system capture", failedSource);
-
-        try
-        {
-            IsProcessSourceSelected = false;
-            _core.SetSource(AudioSourceSelection.WholeSystem);
-            _core.BeginStart();
-            StateLabel = "Starting…";
-
-            await StartPipelineAsync(speaker);
-            _core.FinishStart();
-            StateLabel = "Streaming";
-            PlaybackTargetLabel = speaker.FriendlyName;
-            UpdateInputFormatLabel();
-
-            ShowNotification(
-                "Using Whole System",
-                $"{failedSource} cannot be captured per application on this Windows build. RoomRelay switched to whole system audio.",
-                Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning);
-            return true;
-        }
-        catch (Exception fallbackEx)
-        {
-            Log.Error(fallbackEx, "Whole-system fallback failed");
-            try { await Pipeline.StopAsync(speaker); } catch { }
-            try { _core.BeginStop(); _core.FinishStop(); } catch { }
-
-            ShowNotification(
-                "Stream Error",
-                $"Per-application capture failed, and whole-system fallback also failed: {fallbackEx.Message}",
-                Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
-            StateLabel = "Idle";
-            OnPropertyChanged(nameof(SelectedSpeakerLabel));
-            return true;
-        }
-    }
-
-    private static bool IsPerApplicationCaptureFailure(Exception ex)
-    {
-        for (var current = ex; current != null; current = current.InnerException!)
-        {
-            if (current is InvalidCastException)
-                return true;
-
-            var message = current.Message;
-            if (message.Contains("Could not capture audio from", StringComparison.OrdinalIgnoreCase) ||
-                message.Contains("cannot be captured per-application", StringComparison.OrdinalIgnoreCase) ||
-                message.Contains("E_NOINTERFACE", StringComparison.OrdinalIgnoreCase) ||
-                message.Contains("No such interface supported", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-
-        return false;
     }
 
     private void UpdateInputFormatLabel()

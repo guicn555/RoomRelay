@@ -26,6 +26,16 @@ public sealed unsafe class WasapiLoopbackSource : WasapiCaptureBase
     // Allow querying the mix format before Start() is called.
     public new MixFormat MixFormat => _mixFormat ?? ProbeMixFormat();
 
+    public string? EndpointId { get; private set; }
+
+    internal static string ReadId(IMMDevice device)
+    {
+        Windows.Win32.Foundation.PWSTR id;
+        device.GetId(&id);
+        try { return id.ToString(); }
+        finally { Marshal.FreeCoTaskMem((IntPtr)id.Value); }
+    }
+
     public void Start()
     {
         int hr = CoCreateInstance(CLSID_MMDeviceEnumerator, IntPtr.Zero, CLSCTX_INPROC_SERVER, IID_IMMDeviceEnumerator, out var pEnum);
@@ -33,13 +43,20 @@ public sealed unsafe class WasapiLoopbackSource : WasapiCaptureBase
         var enumerator = (IMMDeviceEnumerator)Marshal.GetObjectForIUnknown(pEnum);
         Marshal.Release(pEnum);
 
-        enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device);
-        Marshal.ReleaseComObject(enumerator);
-
-        var iidAudioClient = IID_IAudioClient;
-        device.Activate(&iidAudioClient, Windows.Win32.System.Com.CLSCTX.CLSCTX_INPROC_SERVER, null, out var audioClientObj);
-        Marshal.ReleaseComObject(device);
-        var client = (WinAudioClient)audioClientObj;
+        try
+        {
+            enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device);
+            try
+            {
+                EndpointId = ReadId(device);
+                var iidAudioClient = IID_IAudioClient;
+                device.Activate(&iidAudioClient, Windows.Win32.System.Com.CLSCTX.CLSCTX_INPROC_SERVER, null, out var audioClientObj);
+                _audioClient = (WinAudioClient)audioClientObj;
+            }
+            finally { Marshal.ReleaseComObject(device); }
+        }
+        finally { Marshal.ReleaseComObject(enumerator); }
+        var client = _audioClient;
 
         WAVEFORMATEX* pwfx;
         client.GetMixFormat(&pwfx);
@@ -104,7 +121,9 @@ public sealed unsafe class WasapiLoopbackSource : WasapiCaptureBase
 
     // Reads the device mix format blind (no IAudioClient lifetime required)
     // so callers can query MixFormat before Start.
-    internal static unsafe MixFormat ProbeMixFormat()
+    internal static MixFormat ProbeMixFormat() => ProbeMixFormat(out _);
+
+    internal static unsafe MixFormat ProbeMixFormat(out string endpointId)
     {
         int hr = CoCreateInstance(CLSID_MMDeviceEnumerator, IntPtr.Zero, CLSCTX_INPROC_SERVER, IID_IMMDeviceEnumerator, out var pEnum);
         if (hr < 0) throw Marshal.GetExceptionForHR(hr)!;
@@ -115,6 +134,7 @@ public sealed unsafe class WasapiLoopbackSource : WasapiCaptureBase
             enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device);
             try
             {
+                endpointId = ReadId(device);
                 var iid = IID_IAudioClient;
                 device.Activate(&iid, Windows.Win32.System.Com.CLSCTX.CLSCTX_INPROC_SERVER, null, out var clientObj);
                 var client = (WinAudioClient)clientObj;

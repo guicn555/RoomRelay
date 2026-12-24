@@ -4,8 +4,10 @@ using Serilog;
 
 namespace SonosStreaming.Core.Network;
 
-public sealed class SonosController : ISonosController
+public sealed class SonosController : ISonosController, IDisposable
 {
+    public void Dispose() => _http.Dispose();
+
     private const string SoapNsAvTransport = "urn:schemas-upnp-org:service:AVTransport:1";
     private const string SoapNsRenderingControl = "urn:schemas-upnp-org:service:RenderingControl:1";
     private const string SoapNsGroupRenderingControl = "urn:schemas-upnp-org:service:GroupRenderingControl:1";
@@ -17,9 +19,9 @@ public sealed class SonosController : ISonosController
     // rejected it so every slider move doesn't pay for a failing round trip.
     private static readonly HashSet<string> NoGroupRenderingControl = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Lock NoGroupLock = new();
-    public SonosController()
+    public SonosController(SpeakerNetwork? network = null)
     {
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        _http = (network ?? new SpeakerNetwork()).CreateClient(TimeSpan.FromSeconds(30));
     }
 
     public static string BuildSetUriEnvelope(

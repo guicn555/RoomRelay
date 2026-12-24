@@ -1,64 +1,72 @@
-using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using SonosStreaming.App.ViewModels;
 using SonosStreaming.Core.Pipeline;
 
 namespace SonosStreaming.App.Services;
 
-/// <summary>
-/// Polls the audio pipeline at 30 fps and pushes VU / spectrum / client-count
-/// values into the MainViewModel so the UI can bind to them declaratively.
-/// </summary>
-public sealed class SharedGuiBridge : IDisposable
+// The UI pulls the newest snapshot. A busy dispatcher never queues old frames.
+public sealed class SharedGuiBridge(MainViewModel vm) : IDisposable
 {
-    private readonly MainViewModel _vm;
-    private PipelineRunner? _pipeline;
-    private DispatcherQueue? _dq;
-    private PeriodicTimer? _timer;
-    private Task? _pollTask;
-
-    public SharedGuiBridge(MainViewModel vm)
-    {
-        _vm = vm;
-    }
+    private readonly float[] _silentSpectrum = new float[64];
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
 
     public void Initialize(Window window)
     {
-        _dq = DispatcherQueue.GetForCurrentThread();
+        void UpdateVisibility()
+        {
+            vm.WindowVisible = window.Visible &&
+                window.AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            UpdateTimer();
+        }
+
+        window.VisibilityChanged += (_, _) => UpdateVisibility();
+        window.AppWindow.Changed += (_, args) =>
+        {
+            if (args.DidSizeChange || args.DidPresenterChange || args.DidVisibilityChange)
+                UpdateVisibility();
+        };
+        UpdateVisibility();
     }
 
     public void BindPipeline(PipelineRunner pipeline)
     {
-        _pipeline = pipeline;
-        _timer = new PeriodicTimer(TimeSpan.FromMilliseconds(33));
-        _pollTask = Task.Run(PollLoopAsync);
+        _timer.Tick += (_, _) =>
+        {
+            pipeline.AnalyzeSpectrum = vm.SpectrumInView;
+            vm.ClientCount = pipeline.ClientCount;
+            var signal = pipeline.HasRecentSignal;
+            vm.InputSilent = vm.ClientCount > 0 && !signal &&
+                pipeline.FirstClientAtUtc is DateTime first && DateTime.UtcNow - first > TimeSpan.FromSeconds(5);
+            vm.VuL = signal ? pipeline.VuMeter.RmsL : 0;
+            vm.VuR = signal ? pipeline.VuMeter.RmsR : 0;
+            vm.IsClipping = signal && pipeline.IsClipping;
+            if (vm.SpectrumInView) vm.Spectrum = signal ? pipeline.SpectrumAnalyzer.Snapshot : _silentSpectrum;
+        };
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.StateLabel)) UpdateTimer();
+        };
     }
 
-    private async Task PollLoopAsync()
+    private void UpdateTimer()
     {
-        while (_timer != null && await _timer.WaitForNextTickAsync())
+        if (vm.WindowVisible && vm.StateLabel == "Streaming")
         {
-            if (_pipeline == null || _dq == null) continue;
+            _timer.Start();
+            return;
+        }
 
-            var vuL = _pipeline.VuMeter.RmsL;
-            var vuR = _pipeline.VuMeter.RmsR;
-            var clients = _pipeline.ClientCount;
-            var clipping = _pipeline.IsClipping;
-            var spectrum = _pipeline.SpectrumAnalyzer.BandLevels.ToArray();
-
-            _dq.TryEnqueue(() =>
-            {
-                _vm.VuL = vuL;
-                _vm.VuR = vuR;
-                _vm.ClientCount = clients;
-                _vm.IsClipping = clipping;
-                _vm.Spectrum = spectrum;
-            });
+        _timer.Stop();
+        vm.Pipeline.AnalyzeSpectrum = false;
+        if (vm.StateLabel == "Idle")
+        {
+            vm.ClientCount = 0;
+            vm.InputSilent = vm.IsClipping = false;
+            vm.VuL = vm.VuR = 0;
+            vm.Spectrum = vm.Pipeline.SpectrumAnalyzer.Snapshot;
         }
     }
 
-    public void Dispose()
-    {
-        _timer?.Dispose();
-    }
+    public void Dispose() => _timer.Stop();
 }

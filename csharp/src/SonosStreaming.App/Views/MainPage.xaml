@@ -216,6 +216,7 @@
 
                 <!-- Source -->
                 <Border Style="{StaticResource CardBorderStyle}">
+                    <ContentControl HorizontalContentAlignment="Stretch" IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}">
                     <StackPanel Spacing="8">
                         <TextBlock Text="Source" Style="{StaticResource SectionHeaderStyle}" />
                         <RadioButton x:Name="WholeSystemRadio" Content="Whole system" GroupName="Source" IsChecked="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay}" Checked="WholeSystemRadio_Checked" />
@@ -246,10 +247,15 @@
                             IsEnabled="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}" />
                         <TextBlock Text="{x:Bind ViewModel.AudioProcessStatus, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <Button
-                            Content="Use whole system instead"
+                            Content="Select whole system (all PC audio)"
                             Command="{x:Bind ViewModel.UseWholeSystemSourceCommand}"
                             Visibility="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                        <CheckBox Content="Capture all outputs (compatibility mode)"
+                            IsChecked="{x:Bind ViewModel.CaptureAllOutputs, Mode=TwoWay}"
+                            Visibility="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                         <TextBlock Text="{x:Bind ViewModel.SourceStatusLabel, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <CheckBox Content="Mute PC output" IsChecked="{x:Bind ViewModel.MutePcOutput, Mode=TwoWay}" />
+                        <TextBlock Text="Mutes all local apps. If Sonos plays silence, turn this off and restart streaming. You may hear an echo." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock Text="Format" Margin="0,8,0,0" />
                         <TextBlock Text="AAC is the stable default with Sonos buffering latency. LPCM is lower-latency, high-bandwidth, and experimental." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <ComboBox
@@ -266,6 +272,7 @@
                             HorizontalAlignment="Stretch" />
                         <TextBlock Text="{x:Bind ViewModel.LatencyModeHelp, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
+                    </ContentControl>
                 </Border>
 
                 <!-- Transport -->
@@ -384,11 +391,11 @@
                 </Expander>
 
                 <!-- Spectrum -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <Expander x:Name="SpectrumPanel" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <Expander.Header>
                         <TextBlock Text="Input spectrum" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
                     </Expander.Header>
-                    <controls:SpectrumControl Height="80" HorizontalAlignment="Stretch" Levels="{x:Bind ViewModel.Spectrum, Mode=OneWay}" />
+                    <controls:SpectrumControl x:Name="SpectrumDisplay" Height="80" HorizontalAlignment="Stretch" Levels="{x:Bind ViewModel.Spectrum, Mode=OneWay}" />
                 </Expander>
 
             </StackPanel>

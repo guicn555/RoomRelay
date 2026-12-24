@@ -15,11 +15,13 @@ public sealed class SsdpDiscovery : ISsdpDiscovery
     private const string SonosUdnPrefix = "uuid:RINCON_";
 
     private readonly HttpClient _http;
-    private readonly TimeSpan _httpTimeout = TimeSpan.FromSeconds(3);
+    private readonly SpeakerNetwork _network;
+    public int LastLocationCount { get; private set; }
 
-    public SsdpDiscovery()
+    public SsdpDiscovery(SpeakerNetwork? network = null)
     {
-        _http = new HttpClient { Timeout = _httpTimeout };
+        _network = network ?? new SpeakerNetwork();
+        _http = _network.CreateClient(TimeSpan.FromSeconds(3));
     }
 
     public static byte[] BuildMSearch(IPAddress multicastAddr, string st = SonosSt, uint mx = 2)
@@ -145,7 +147,14 @@ public sealed class SsdpDiscovery : ISsdpDiscovery
     public async Task<List<SonosDevice>> ScanAsync(int timeoutMs = 3000, CancellationToken ct = default)
     {
         uint mx = (uint)Math.Clamp(timeoutMs / 1000, 1, 5);
+        LastLocationCount = 0;
         var ifaces = CandidateInterfaces();
+        if (_network.BindAddress is { } address)
+        {
+            ifaces.RemoveAll(i => !i.Ip.Equals(address));
+            if (ifaces.Count == 0)
+                throw new InvalidOperationException($"LocalBindAddress {address} is unavailable. Check settings.json and restart RoomRelay.");
+        }
 
         if (ifaces.Count == 0)
             ifaces.Add((IPAddress.Any, AddressFamily.InterNetwork, "Any"));
@@ -225,6 +234,7 @@ public sealed class SsdpDiscovery : ISsdpDiscovery
 
         foreach (var (sock, _) in sockets) sock.Dispose();
 
+        LastLocationCount = locations.Count;
         Log.Debug("SSDP discovered {Count} location(s)", locations.Count);
 
         var devices = new List<SonosDevice>();
@@ -237,7 +247,11 @@ public sealed class SsdpDiscovery : ISsdpDiscovery
                 if (desc != null && desc.Value.Udn.StartsWith(SonosUdnPrefix, StringComparison.OrdinalIgnoreCase))
                     devices.Add(new SonosDevice(desc.Value.FriendlyName, ip, port, desc.Value.Udn));
             }
-            catch { }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Speaker description failed for {Ip}:{Port} via {Bind}", ip, port, _network.BindAddress?.ToString() ?? "automatic routing");
+            }
         }
 
         return devices;

@@ -18,6 +18,14 @@ public sealed partial class MainPage : Page
         ViewModel = App.Current.Services.GetRequiredService<MainViewModel>();
         DataContext = ViewModel;
         InitializeComponent();
+        SpectrumDisplay.EffectiveViewportChanged += (_, args) =>
+        {
+            var view = args.EffectiveViewport;
+            ViewModel.SpectrumInView = SpectrumPanel.IsExpanded && view.Width > 0 && view.Height > 0 &&
+                view.Right > 0 && view.Bottom > 0 && view.Left < SpectrumDisplay.ActualWidth &&
+                view.Top < SpectrumDisplay.ActualHeight;
+        };
+        SpectrumPanel.Collapsed += (_, _) => ViewModel.SpectrumInView = false;
         LeftPaneScrollViewer.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPanePointerWheelChanged), true);
         RightPaneScrollViewer.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPanePointerWheelChanged), true);
         Loaded += async (_, _) => await ViewModel.RescanCommand.ExecuteAsync(null);

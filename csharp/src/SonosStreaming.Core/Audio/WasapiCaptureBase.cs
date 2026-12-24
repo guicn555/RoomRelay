@@ -37,7 +37,7 @@ public abstract class WasapiCaptureBase : IAudioSource
 
     protected readonly Channel<PcmFrameF32> _channel;
     protected MixFormat? _mixFormat;
-    private WinAudioClient? _audioClient;
+    private protected WinAudioClient? _audioClient;
     private WinAudioCapture? _captureClient;
     private EventWaitHandle? _bufferEvent;
     private Thread? _captureThread;
@@ -130,9 +130,7 @@ public abstract class WasapiCaptureBase : IAudioSource
                 if (!_bufferEvent!.WaitOne(200)) continue;
                 while (true)
                 {
-                    uint packetFrames;
-                    try { _captureClient!.GetNextPacketSize(out packetFrames); }
-                    catch (Exception ex) { Log.Warning(ex, "GetNextPacketSize failed"); return; }
+                    _captureClient!.GetNextPacketSize(out var packetFrames);
                     if (packetFrames == 0) break;
 
                     unsafe
@@ -154,6 +152,14 @@ public abstract class WasapiCaptureBase : IAudioSource
                         finally { _captureClient.ReleaseBuffer(framesRead); }
                     }
                 }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_stopped)
+            {
+                Log.Error(ex, "WASAPI capture stopped unexpectedly");
+                _channel.Writer.TryComplete(AudioDeviceFailure.Describe(ex));
             }
         }
         finally
@@ -192,7 +198,12 @@ public abstract class WasapiCaptureBase : IAudioSource
     {
         if (_stopped) return null;
         try { return await _channel.Reader.ReadAsync(ct).ConfigureAwait(false); }
-        catch (ChannelClosedException) { return null; }
+        catch (ChannelClosedException ex) when (ex.InnerException == null) { return null; }
+        catch (ChannelClosedException ex)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException!);
+            throw;
+        }
     }
 
     public void Shutdown()

@@ -13,25 +13,22 @@ public class AppSettingsTests : IDisposable
 
     public AppSettingsTests()
     {
-        _settingsDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RoomRelay");
+        _settingsDir = Directory.CreateTempSubdirectory("RoomRelayTests-").FullName;
         _settingsPath = Path.Combine(_settingsDir, "settings.json");
-
-        // Clean slate
-        if (File.Exists(_settingsPath))
-            File.Delete(_settingsPath);
     }
 
     public void Dispose()
     {
-        try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
+        File.Delete(_settingsPath);
+        Directory.Delete(_settingsDir);
     }
 
     [Fact]
     public void Load_WithNoFile_ReturnsDefaults()
     {
-        var s = AppSettings.Load();
+        var s = AppSettings.Load(_settingsDir);
+        s.MutePcOutput.Should().BeTrue();
+        s.LocalBindAddress.Should().BeNull();
         s.Volume.Should().Be(1.0f);
         s.GainL.Should().Be(1.0f);
         s.GainR.Should().Be(1.0f);
@@ -41,8 +38,10 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void Save_ThenLoad_RoundtripsValues()
     {
-        var original = new AppSettings
+        var original = new AppSettings(_settingsDir)
         {
+            MutePcOutput = false,
+            LocalBindAddress = "192.168.1.20",
             Volume = 3.5f,
             GainL = 1.2f,
             GainR = 0.8f,
@@ -69,7 +68,9 @@ public class AppSettingsTests : IDisposable
         // Wait for debounce timer (500 ms) + margin
         Thread.Sleep(700);
 
-        var loaded = AppSettings.Load();
+        var loaded = AppSettings.Load(_settingsDir);
+        loaded.MutePcOutput.Should().BeFalse();
+        loaded.LocalBindAddress.Should().Be(original.LocalBindAddress);
         loaded.Volume.Should().Be(3.5f);
         loaded.GainL.Should().Be(1.2f);
         loaded.GainR.Should().Be(0.8f);
@@ -88,7 +89,7 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void MultipleRapidSaves_DoNotThrow()
     {
-        var settings = new AppSettings();
+        var settings = new AppSettings(_settingsDir);
         for (int i = 0; i < 50; i++)
         {
             settings.Volume = i * 0.1f;
@@ -104,22 +105,22 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void Dispose_FlushesPendingSave()
     {
-        var settings = new AppSettings { Volume = 7.77f };
+        var settings = new AppSettings(_settingsDir) { Volume = 7.77f };
         settings.Save();
         // Do NOT wait for timer — Dispose should flush synchronously
         settings.Dispose();
 
-        var loaded = AppSettings.Load();
+        var loaded = AppSettings.Load(_settingsDir);
         loaded.Volume.Should().Be(7.77f);
     }
 
     [Fact]
     public void Save_ThenLoad_RoundtripsStreamingFormat()
     {
-        var original = new AppSettings { StreamingFormat = StreamingFormat.WavPcm };
+        var original = new AppSettings(_settingsDir) { StreamingFormat = StreamingFormat.WavPcm };
         original.Save();
         Thread.Sleep(700);
-        var loaded = AppSettings.Load();
+        var loaded = AppSettings.Load(_settingsDir);
         loaded.StreamingFormat.Should().Be(StreamingFormat.WavPcm);
         original.Dispose();
     }
@@ -127,11 +128,11 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void Save_ThenLoad_RoundtripsThemePreference()
     {
-        var original = new AppSettings { ThemePreference = ThemePreference.Dark };
+        var original = new AppSettings(_settingsDir) { ThemePreference = ThemePreference.Dark };
         original.Save();
         Thread.Sleep(700);
 
-        var loaded = AppSettings.Load();
+        var loaded = AppSettings.Load(_settingsDir);
 
         loaded.ThemePreference.Should().Be(ThemePreference.Dark);
         original.Dispose();
@@ -140,7 +141,7 @@ public class AppSettingsTests : IDisposable
     [Fact]
     public void Load_WithNoFile_DefaultsToStableLatency()
     {
-        var s = AppSettings.Load();
+        var s = AppSettings.Load(_settingsDir);
 
         s.LatencyMode.Should().Be(StreamingLatencyMode.Stable);
         s.ProcessPreferences.Should().BeEmpty();

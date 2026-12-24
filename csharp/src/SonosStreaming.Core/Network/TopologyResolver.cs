@@ -7,7 +7,12 @@ namespace SonosStreaming.Core.Network;
 public sealed class TopologyResolver : ITopologyResolver
 {
     private const string SoapNsZgt = "urn:schemas-upnp-org:service:ZoneGroupTopology:1";
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private readonly HttpClient _http;
+
+    public TopologyResolver(SpeakerNetwork? network = null)
+    {
+        _http = (network ?? new SpeakerNetwork()).CreateClient(TimeSpan.FromSeconds(5));
+    }
 
     // Parses ZoneGroupMember entries out of a ZoneGroupState response and
     // returns a map of UUID (without the "uuid:" prefix) to the user-set
