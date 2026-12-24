@@ -89,14 +89,14 @@ public sealed class GroupVolumeFallbackTests : IDisposable
 
             if (path == GroupPath && _rejectGroupService)
             {
-                await writer.WriteAsync("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
+                await writer.WriteAsync("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
                 return;
             }
 
             var body = path == GroupPath
                 ? "<?xml version=\"1.0\"?><s:Envelope><s:Body><u:GetGroupVolumeResponse><CurrentVolume>21</CurrentVolume></u:GetGroupVolumeResponse></s:Body></s:Envelope>"
                 : "<?xml version=\"1.0\"?><s:Envelope><s:Body><u:GetVolumeResponse><CurrentVolume>37</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>";
-            await writer.WriteAsync($"HTTP/1.1 200 OK\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\n\r\n{body}");
+            await writer.WriteAsync($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\n\r\n{body}");
         }
         catch { }
     }
