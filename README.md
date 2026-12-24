@@ -436,6 +436,16 @@ rate the declared format implies:
 | AAC 320 | 539.5 s | 39,995 B/s | 99.99% |
 | WAV PCM | 301.2 s | 192,015 B/s | +0.008% |
 
+## Support RoomRelay
+
+If RoomRelay makes your Sonos speakers more useful, you can
+[sponsor my work on GitHub](https://github.com/sponsors/guicn555)
+to help me maintain and improve the app.
+
+RoomRelay is free and open source. You can also help by
+[reporting a bug](https://github.com/guicn555/RoomRelay/issues)
+or sharing which speakers and Windows versions work for you.
+
 ## License
 
 MIT OR Apache-2.0.
