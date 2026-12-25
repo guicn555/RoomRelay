@@ -53,8 +53,63 @@ public class TopologyResolverTests
         var unrelated = """<ZoneGroup Coordinator="B"><ZoneGroupMember UUID="B" Location="http://192.168.1.5:1400/"/></ZoneGroup>""";
         var known = """<ZoneGroup Coordinator="RINCON_A"><ZoneGroupMember UUID="RINCON_A" ZoneName="Office"/></ZoneGroup>""";
         var incomplete = """<ZoneGroup Coordinator="C"><ZoneGroupMember UUID="C" ZoneName="Unknown"/></ZoneGroup>""";
-        TopologyResolver.ResolveDevicesFromTopologies([device], [unrelated, known + incomplete])
-            .Should().Equal(device);
+        var room = TopologyResolver.ResolveDevicesFromTopologies([device], [unrelated, known + incomplete])
+            .Should().ContainSingle().Which;
+        (room.Udn, room.Ip, room.Port, room.FriendlyName).Should()
+            .Be((device.Udn, device.Ip, device.Port, device.FriendlyName));
+        room.MatchesPlaybackGroup(device).Should().BeFalse("a raw discovery result has no verified membership");
+    }
+
+    [Fact]
+    public void MatchesPlaybackGroup_RejectsChangedMembersEvenWhenLabelIsUnchanged()
+    {
+        var device = new SonosDevice("Office", IPAddress.Loopback, 1400, "uuid:A");
+        SonosDevice Resolve(string lastMember) => TopologyResolver.ResolveDevicesFromTopologies([device], [ $"""
+            <ZoneGroup Coordinator="A">
+              <ZoneGroupMember UUID="A" ZoneName="Office"/>
+              <ZoneGroupMember UUID="B" ZoneName="Kitchen"/>
+              <ZoneGroupMember UUID="C" ZoneName="Bedroom"/>
+              <ZoneGroupMember UUID="{lastMember}" ZoneName="{lastMember}"/>
+            </ZoneGroup>
+            """ ]).Single();
+
+        var original = Resolve("D");
+        var changed = Resolve("E");
+        changed.FriendlyName.Should().Be(original.FriendlyName);
+        original.MatchesPlaybackGroup(Resolve("D")).Should().BeTrue();
+        original.MatchesPlaybackGroup(changed).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("""<ZoneGroupMember UUID="B" ZoneName="Office" Invisible="1"/>""", true)]
+    [InlineData("""<ZoneGroupMember UUID="B" ZoneName="Kitchen"/>""", false)]
+    [InlineData("""<ZoneGroupMember UUID="B"/>""", false)]
+    public void MatchesPlaybackGroup_RoomFoundWithoutTopology_AcceptsOnlyAnUngroupedRoom(string otherMember, bool expected)
+    {
+        var selected = new SonosDevice("Office", IPAddress.Loopback, 1400, "uuid:A");
+        var current = TopologyResolver.ResolveDevicesFromTopologies([selected], [ $"""
+            <ZoneGroup Coordinator="A"><ZoneGroupMember UUID="A" ZoneName="Office"/>{otherMember}</ZoneGroup>
+            """ ]).Single();
+
+        selected.MatchesPlaybackGroup(current).Should().Be(expected);
+        selected.MatchesPlaybackGroup(selected).Should().BeFalse("topology did not confirm the room");
+    }
+
+    [Fact]
+    public void MatchesPlaybackGroup_IgnoresLabelDifferencesFromUnnamedMembers()
+    {
+        const string topology = """
+            <ZoneGroup Coordinator="A"><ZoneGroupMember UUID="A" ZoneName="Office"/><ZoneGroupMember UUID="B"/></ZoneGroup>
+            """;
+        var office = new SonosDevice("Office", IPAddress.Loopback, 1400, "uuid:A");
+        var kitchen = new SonosDevice("Kitchen - Sonos One", IPAddress.Loopback, 1401, "uuid:B");
+
+        var fromScan = TopologyResolver.ResolveDevicesFromTopologies([office, kitchen], [topology]).Single();
+        var fromLookup = TopologyResolver.ResolveDevicesFromTopologies([office], [topology]).Single();
+
+        fromScan.FriendlyName.Should().NotBe(fromLookup.FriendlyName);
+        fromScan.MatchesPlaybackGroup(fromLookup).Should().BeTrue();
     }
 
     [Fact]

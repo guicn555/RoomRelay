@@ -94,6 +94,7 @@ public sealed partial class App : Application
         window.DispatcherQueue.TryEnqueue(async () =>
         {
             try { await Services.GetRequiredService<MainViewModel>().StopCommand.ExecuteAsync(null); } catch { }
+            Services.GetRequiredService<SharedGuiBridge>().Dispose();
             if (MainWindow is MainWindow mainWindow)
                 mainWindow.MarkExiting();
             try { Services.GetRequiredService<TrayIconHost>().Dispose(); } catch { }

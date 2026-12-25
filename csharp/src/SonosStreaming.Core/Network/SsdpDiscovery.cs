@@ -293,6 +293,26 @@ public sealed class SsdpDiscovery : ISsdpDiscovery
 
 public sealed record SonosDevice(string FriendlyName, IPAddress Ip, ushort Port, string Udn)
 {
+    // Group labels can abbreviate several rooms to a count. Keep a stable
+    // membership key so a different group with the same label can't be resumed.
+    internal string? GroupMemberIds { get; init; }
+    internal int VisibleRoomCount { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="current"/>, freshly resolved from topology, is
+    /// still the destination the user picked. Labels are ignored because they
+    /// depend on which speakers a scan happened to find. If this room was found
+    /// without topology its members are unknown, so only a room that turns out
+    /// to be ungrouped is accepted: a group would play in rooms never shown.
+    /// </summary>
+    public bool MatchesPlaybackGroup(SonosDevice current) =>
+        !string.IsNullOrEmpty(current.GroupMemberIds) &&
+        string.Equals(Udn, current.Udn, StringComparison.OrdinalIgnoreCase) &&
+        Ip.Equals(current.Ip) && Port == current.Port &&
+        (string.IsNullOrEmpty(GroupMemberIds)
+            ? current.VisibleRoomCount == 1
+            : GroupMemberIds == current.GroupMemberIds);
+
     public string AvTransportControlUrl => $"http://{SsdpDiscovery.FormatHost(Ip)}:{Port}/MediaRenderer/AVTransport/Control";
     public string RenderingControlUrl => $"http://{SsdpDiscovery.FormatHost(Ip)}:{Port}/MediaRenderer/RenderingControl/Control";
     public string GroupRenderingControlUrl => $"http://{SsdpDiscovery.FormatHost(Ip)}:{Port}/MediaRenderer/GroupRenderingControl/Control";

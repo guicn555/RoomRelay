@@ -13,6 +13,8 @@ VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK
 ShowWindow
 SetForegroundWindow
 GetDpiForWindow
+GetDpiForSystem
+GetSystemMetricsForDpi
 SHOW_WINDOW_CMD
 CoInitializeEx
 CoCreateInstance

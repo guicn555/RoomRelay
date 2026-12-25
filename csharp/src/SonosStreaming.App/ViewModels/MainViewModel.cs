@@ -13,6 +13,8 @@ using Serilog;
 
 namespace SonosStreaming.App.ViewModels;
 
+public sealed record TrayRoute(SonosDevice? Room, bool PerApp, AudioProcess? Process, bool AllOutputs);
+
 public sealed partial class MainViewModel : ObservableObject
 {
     private readonly AppCore _core;
@@ -24,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
     public ObservableCollection<ManualSpeakerEndpoint> SavedManualSpeakerEndpoints { get; } = new();
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRoom))]
     public partial SonosDevice? SelectedSpeaker { get; set; }
 
     public ObservableCollection<AudioProcess> AudioProcesses { get; } = new();
@@ -31,16 +34,19 @@ public sealed partial class MainViewModel : ObservableObject
     public AudioProcessEnumerationResult? LastAudioProcessEnumeration { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaybackStatus), nameof(PlaybackCommand), nameof(PlaybackAction), nameof(PlaybackGlyph))]
+    [NotifyPropertyChangedFor(nameof(IsConnected))]
     public partial string StateLabel { get; set; }
 
     [ObservableProperty]
     public partial string InputFormatLabel { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlaybackStatus), nameof(IsConnected))]
     public partial int ClientCount { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ClientStatusLabel))]
+    [NotifyPropertyChangedFor(nameof(ClientStatusLabel), nameof(PlaybackStatus))]
     public partial bool InputSilent { get; set; }
 
     [ObservableProperty]
@@ -48,7 +54,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // Require a fresh opt-in on each launch because this includes other outputs.
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SourceStatusLabel))]
+    [NotifyPropertyChangedFor(nameof(SourceStatusLabel), nameof(RouteLabel))]
     public partial bool CaptureAllOutputs { get; set; }
 
     partial void OnMutePcOutputChanged(bool value)
@@ -83,7 +89,7 @@ public sealed partial class MainViewModel : ObservableObject
     public partial bool IsClipping { get; set; }
 
     public string ClippingStatusLabel => IsClipping
-        ? "Clipping detected. Lower the source app volume, stream volume, or gain."
+        ? "Clipping detected. Lower the stream gain or source volume."
         : "";
 
     [ObservableProperty]
@@ -117,6 +123,7 @@ public sealed partial class MainViewModel : ObservableObject
     public partial float DelayMsR { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RouteLabel), nameof(PlaybackStatus))]
     public partial AudioProcess? SelectedProcess { get; set; }
 
     [ObservableProperty]
@@ -126,6 +133,7 @@ public sealed partial class MainViewModel : ObservableObject
     public partial string AudioProcessStatus { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RouteLabel), nameof(PlaybackStatus))]
     public partial bool IsProcessSourceSelected { get; set; }
 
     [ObservableProperty]
@@ -168,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject
     public partial string DiagnosticsStatus { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RoomVolumeLabel))]
     public partial double SonosVolume { get; set; }
 
     [ObservableProperty]
@@ -183,23 +192,67 @@ public sealed partial class MainViewModel : ObservableObject
         get
         {
             if (IsProcessSourceSelected && SelectedProcess == null)
-                return "Select an application before starting per-application capture.";
+                return "Start audio in the app, then select it here.";
             if (IsProcessSourceSelected)
-                return "If capture fails, the app may be protected, elevated, browser-isolated, or not producing audio yet. Switch to Whole system as fallback.";
+                return "Only the selected application is shared.";
             return CaptureAllOutputs
-                ? "Shares apps on every output, including calls and notifications. Only the default output can be muted."
-                : "Shares all audio on the default PC output, including calls and notifications.";
+                ? "Shares every output, including calls and notifications."
+                : "Shares the default output, including calls and notifications.";
         }
     }
 
     public bool IsWholeSystemSourceSelected => !IsProcessSourceSelected;
 
-    public string AppVersionLabel => $"RoomRelay {DiagnosticsPackageService.VersionLabel}";
+    public string AppVersionLabel => $"RoomRelay {DiagnosticsPackageService.VersionLabel.Split('+')[0]}";
 
     public string SelectedSpeakerLabel => SelectedSpeaker?.FriendlyName ?? "No room selected";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RouteLabel))]
     public partial string PlaybackTargetLabel { get; set; }
+
+    public bool HasRoom => SelectedSpeaker != null;
+    public TrayRoute CurrentRoute => new(SelectedSpeaker, IsProcessSourceSelected,
+        IsProcessSourceSelected ? SelectedProcess : null, !IsProcessSourceSelected && CaptureAllOutputs);
+    public bool IsConnected => StateLabel == "Streaming" && ClientCount > 0;
+    public string RoomVolumeLabel => HasRoom && VolumeKnown ? $"{SonosVolume:0}%" : "—";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RoomVolumeLabel))]
+    public partial bool VolumeKnown { get; set; }
+
+    public string RouteLabel
+    {
+        get
+        {
+            var source = IsProcessSourceSelected
+                ? SelectedProcess?.DisplayName ?? "Per application"
+                : CaptureAllOutputs ? "All PC outputs" : "Whole system";
+            return $"{source}  →  {PlaybackTargetLabel}";
+        }
+    }
+
+    public string PlaybackStatus => StateLabel switch
+    {
+        "Idle" when UpdatingRooms => "Updating rooms…",
+        "Idle" when !HasRoom => "Select a room",
+        "Idle" when IsProcessSourceSelected && SelectedProcess == null => "Select an application",
+        "Idle" => "Ready to stream",
+        "Starting…" => "Connecting…",
+        "Streaming" when ClientCount == 0 => "Waiting for speaker…",
+        "Streaming" when InputSilent => "Connected · No input audio",
+        _ => StateLabel,
+    };
+
+    public IAsyncRelayCommand PlaybackCommand => IsNotStreaming ? StartCommand : StopCommand;
+    public string PlaybackAction => StateLabel switch
+    {
+        "Idle" => "Start streaming",
+        "Starting…" => "Cancel",
+        "Stopping…" => "Stopping…",
+        _ => "Stop streaming",
+    };
+    public string PlaybackGlyph => IsNotStreaming ? "\uE768" : StateLabel == "Starting…" ? "\uE711" : "\uE71A";
 
     // Not Enum.GetValues: retired formats stay in the enum so old settings
     // deserialize, but must not be offered (issue #32).
@@ -228,7 +281,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public string LatencyModeHelp => SelectedLatencyMode == StreamingLatencyMode.LowLatency
-        ? "Low latency uses smaller buffers for PCM/WAV and may be more sensitive to Wi-Fi or older Sonos hardware."
+        ? "Low latency uses smaller buffers for WAV PCM and may be more sensitive to Wi-Fi or older Sonos hardware."
         : SelectedFormat.IsPcm()
             ? "Stable keeps larger buffers and is recommended for music, podcasts, radio, and unreliable Wi-Fi."
             : "AAC always uses Stable mode because Sonos and AAC buffering dominate latency. Use WAV PCM for low-latency mode.";
@@ -244,6 +297,7 @@ public sealed partial class MainViewModel : ObservableObject
     private Task? _processPollTask;
     private CancellationTokenSource? _processPollCts;
     private CancellationTokenSource? _sonosVolumeDebounceCts;
+    private Task _pendingVolumeWrite = Task.CompletedTask;
     private bool _allowSonosVolumeApply;
     private bool _updatingSonosVolumeFromDevice;
     private long _sonosVolumeUserVersion;
@@ -310,6 +364,22 @@ public sealed partial class MainViewModel : ObservableObject
         Pipeline.FormatChanged += OnFormatChanged;
         Pipeline.NoClientConnected += OnNoClientConnected;
         _allowSonosVolumeApply = true;
+
+        // A pending scan or manual lookup can replace the selected room. Keep
+        // the destination stable between pressing Start and connecting.
+        foreach (var command in new IAsyncRelayCommand[] { RescanCommand, AddManualSpeakerCommand, RemoveManualSpeakerCommand })
+        {
+            command.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName != nameof(IAsyncRelayCommand.IsRunning)) return;
+                StartCommand.NotifyCanExecuteChanged();
+                RescanCommand.NotifyCanExecuteChanged();
+                AddManualSpeakerCommand.NotifyCanExecuteChanged();
+                RemoveManualSpeakerCommand.NotifyCanExecuteChanged();
+                OnPropertyChanged(nameof(CanEditRooms));
+                OnPropertyChanged(nameof(PlaybackStatus));
+            };
+        }
     }
 
     // Raised on the endpoint monitor's timer thread; see RunOnUiThread.
@@ -357,12 +427,13 @@ public sealed partial class MainViewModel : ObservableObject
     // Starts the pipeline, then rethrows a pump crash that arrived while
     // StartAsync was still awaiting Sonos, so the caller's error path handles
     // it instead of HandlePumpCrashAsync racing the start.
-    private async Task StartPipelineAsync(SonosDevice speaker)
+    private async Task StartPipelineAsync(SonosDevice speaker, CancellationToken cancellationToken)
     {
         _pumpCrashDuringStart = null;
         Pipeline.MutePcOutput = MutePcOutput;
         Pipeline.CaptureAllOutputs = !IsProcessSourceSelected && CaptureAllOutputs;
-        await Pipeline.StartAsync(speaker, CancellationToken.None);
+        await Pipeline.StartAsync(speaker, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         if (_pumpCrashDuringStart is { } crash)
         {
             _pumpCrashDuringStart = null;
@@ -514,7 +585,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_allowSonosVolumeApply || _updatingSonosVolumeFromDevice)
             return;
 
-        var speaker = SelectedSpeaker ?? _core.Selection.Speaker;
+        var speaker = SelectedSpeaker;
         if (speaker == null)
             return;
 
@@ -524,33 +595,41 @@ public sealed partial class MainViewModel : ObservableObject
         var token = _sonosVolumeDebounceCts.Token;
         var volume = (int)Math.Round(Math.Clamp(value, 0, 100));
         var version = Interlocked.Increment(ref _sonosVolumeUserVersion);
-        SetSonosVolumeStatus($"Setting Sonos volume to {volume}%...");
+        VolumeKnown = true;
+        SonosVolumeStatus = "Setting volume…";
 
-        _ = Task.Run(async () =>
+        _pendingVolumeWrite = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(350, token).ConfigureAwait(false);
                 await Pipeline.Controller.SetVolumeAsync(speaker, volume, token).ConfigureAwait(false);
-                if (version == Interlocked.Read(ref _sonosVolumeUserVersion))
-                    SetSonosVolumeStatus($"Set Sonos volume to {volume}%");
+                SetSonosVolumeStatus(version, "");
                 Log.Information("Set Sonos volume for {Speaker} to {Volume}", speaker.FriendlyName, volume);
             }
-            catch (OperationCanceledException) { }
+            // Superseded by a newer value. An HTTP timeout is also an
+            // OperationCanceledException, but has to be reported as a failure.
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Failed to set Sonos volume");
-                SetSonosVolumeStatus("Could not set Sonos volume");
+                SetSonosVolumeStatus(version, "Could not set volume. Refresh to retry.");
             }
         }, CancellationToken.None);
     }
 
-    private void SetSonosVolumeStatus(string status)
+    private void SetSonosVolumeStatus(long version, string status)
     {
-        if (_dq != null)
-            _dq.TryEnqueue(() => SonosVolumeStatus = status);
-        else
+        void Apply()
+        {
+            if (version != Interlocked.Read(ref _sonosVolumeUserVersion)) return;
             SonosVolumeStatus = status;
+            VolumeKnown = status.Length == 0;
+        }
+        if (_dq != null)
+            _dq.TryEnqueue(Apply);
+        else
+            Apply();
     }
 
     partial void OnSelectedProcessChanged(AudioProcess? value)
@@ -713,6 +792,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var includeFiltered = ShowAllAudioSessions;
             var enumeration = await Task.Run(() => ProcessLoopbackSource.EnumerateActiveAudioProcessesWithDiagnostics(includeFiltered));
+            if (!IsNotStreaming) return;
             SyncAudioProcessEnumeration(enumeration);
             Log.Information(
                 "Audio process refresh: endpoints={Endpoints}, sessions={Sessions}, system={System}, filtered={Filtered}, self={Self}, expired={Expired}, kept={Kept}, includeFiltered={IncludeFiltered}",
@@ -758,9 +838,14 @@ public sealed partial class MainViewModel : ObservableObject
         pref.LatencyMode = SelectedLatencyMode;
     }
 
-    [RelayCommand]
+    private bool UpdatingRooms => RescanCommand.IsRunning || AddManualSpeakerCommand.IsRunning || RemoveManualSpeakerCommand.IsRunning;
+    private bool CanRescan => !UpdatingRooms;
+    private List<SonosDevice>? _roomsFoundWhileStreaming;
+
+    [RelayCommand(CanExecute = nameof(CanRescan))]
     public async Task RescanAsync()
     {
+        DiscoveryStatus = "Looking for Sonos rooms…";
         var previousUdn = SelectedSpeaker?.Udn ?? _core.Selection.Speaker?.Udn ?? Settings.LastSpeakerUdn;
         List<SonosDevice> raw = new();
         string? scanProblem = null;
@@ -785,34 +870,29 @@ public sealed partial class MainViewModel : ObservableObject
         var resolved = await ResolveWithFallbackAsync(mergedRaw);
         Log.Information("Discovery scan: raw={RawCount}, manual={ManualCount}, merged={MergedCount}, resolved={ResolvedCount}",
             raw.Count, manual.Count, mergedRaw.Count, resolved.Count);
-        SyncSpeakers(resolved);
         _core.SetDiscovered(resolved);
         Log.Information("Discovered {Count} speaker(s)", resolved.Count);
         DiscoveryStatus = resolved.Count == 0
             ? scanProblem ?? "No rooms available. Check that Sonos is powered on and reachable, then Rescan or Add by IP."
             : $"Found {resolved.Count} room{(resolved.Count == 1 ? "" : "s")}.";
 
-        // Re-select by identity because the collection is rebuilt on every scan.
-        var selected = false;
-        if (!string.IsNullOrEmpty(previousUdn) && !IsNotStreaming)
+        var match = string.IsNullOrEmpty(previousUdn) ? null :
+            resolved.FirstOrDefault(d => string.Equals(d.Udn, previousUdn, StringComparison.OrdinalIgnoreCase));
+        if (!IsNotStreaming)
         {
-            var match = resolved.FirstOrDefault(d => string.Equals(d.Udn, previousUdn, StringComparison.OrdinalIgnoreCase));
+            // Clearing a two-way picker would drop the active selection and
+            // disable the room volume control. Keep both pickers stable and
+            // apply the new rooms once streaming ends.
+            if (resolved.Count > 0)
+                _roomsFoundWhileStreaming = resolved;
             if (match != null)
                 PlaybackTargetLabel = match.FriendlyName;
+            return;
         }
 
-        if (!string.IsNullOrEmpty(previousUdn) && IsNotStreaming)
-        {
-            var match = resolved.FirstOrDefault(d => string.Equals(d.Udn, previousUdn, StringComparison.OrdinalIgnoreCase));
-            if (match != null)
-            {
-                SelectedSpeaker = match;
-                selected = true;
-            }
-        }
-
-        if (!selected && IsNotStreaming)
-            SelectedSpeaker = resolved.Count == 1 ? resolved[0] : null;
+        _roomsFoundWhileStreaming = null;
+        SyncSpeakers(resolved);
+        SelectedSpeaker = match ?? (resolved.Count == 1 ? resolved[0] : null);
 
         try
         {
@@ -826,10 +906,10 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public bool CanAddManualSpeaker => StateLabel == "Idle";
-    public bool CanRemoveManualSpeaker => StateLabel == "Idle" && SelectedManualSpeakerEndpoint != null;
+    public bool CanEditRooms => IsNotStreaming && !UpdatingRooms;
+    public bool CanRemoveManualSpeaker => CanEditRooms && SelectedManualSpeakerEndpoint != null;
 
-    [RelayCommand(CanExecute = nameof(CanAddManualSpeaker))]
+    [RelayCommand(CanExecute = nameof(CanEditRooms))]
     public async Task AddManualSpeakerAsync()
     {
         if (!TryParseManualEndpoint(ManualSpeakerIp, ManualSpeakerPort, out var ip, out var port, out var error))
@@ -852,6 +932,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             var selected = FindMatchingSpeaker(resolved.First(), merged) ?? resolved.First();
             SelectSpeaker(selected);
+            DiscoveryStatus = $"Found {merged.Count} room{(merged.Count == 1 ? "" : "s")}.";
 
             ManualSpeakerIp = "";
             ManualSpeakerPort = "1400";
@@ -926,11 +1007,8 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { Log.Warning(ex, "Cannot select process"); }
     }
 
-    public bool CanStart => StateLabel == "Idle" && SelectedSpeaker != null && (!IsProcessSourceSelected || SelectedProcess != null);
-    public bool CanStop => StateLabel == "Streaming";
-
-    [ObservableProperty]
-    public partial Microsoft.UI.Xaml.Media.Brush StatusBrush { get; set; } = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
+    public bool CanStart => IsNotStreaming && !UpdatingRooms && HasRoom && (!IsProcessSourceSelected || SelectedProcess != null);
+    public bool CanStop => StateLabel is "Streaming" or "Starting…";
 
     partial void OnStateLabelChanged(string value)
     {
@@ -940,15 +1018,17 @@ public sealed partial class MainViewModel : ObservableObject
         RemoveManualSpeakerCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsNotStreaming));
         OnPropertyChanged(nameof(CanSelectLatencyMode));
-        OnPropertyChanged(nameof(CanAddManualSpeaker));
+        OnPropertyChanged(nameof(CanEditRooms));
         OnPropertyChanged(nameof(CanRemoveManualSpeaker));
         OnPropertyChanged(nameof(ClientStatusLabel));
-        StatusBrush = value switch
+
+        if (value == "Idle" && _roomsFoundWhileStreaming is { } rooms)
         {
-            "Streaming" => new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.LimeGreen),
-            "Idle" => new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray),
-            _ => new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Orange),
-        };
+            _roomsFoundWhileStreaming = null;
+            var udn = SelectedSpeaker?.Udn;
+            SyncSpeakers(rooms);
+            SelectedSpeaker = rooms.FirstOrDefault(d => string.Equals(d.Udn, udn, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
     private async Task<List<SonosDevice>> LookupSavedManualSpeakersAsync()
@@ -1060,8 +1140,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnSelectedSpeakerChanged(SonosDevice? value)
     {
+        _sonosVolumeDebounceCts?.Cancel();
+        Interlocked.Increment(ref _sonosVolumeUserVersion);
+        VolumeKnown = false;
+        _updatingSonosVolumeFromDevice = true;
+        try { SonosVolume = 0; }
+        finally { _updatingSonosVolumeFromDevice = false; }
         StartCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(SelectedSpeakerLabel));
+        OnPropertyChanged(nameof(PlaybackStatus));
         if (StateLabel != "Streaming")
             PlaybackTargetLabel = value?.FriendlyName ?? "No room selected";
         if (value != null)
@@ -1087,14 +1174,43 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public async Task RefreshSonosVolumeAsync()
+    private async Task AdjustRoomVolumeAsync(int step)
     {
-        var speaker = SelectedSpeaker ?? _core.Selection.Speaker;
-        if (speaker == null) return;
-
+        if (SelectedSpeaker is not { } room) return;
+        var version = Interlocked.Read(ref _sonosVolumeUserVersion);
         try
         {
-            var versionAtRefreshStart = Interlocked.Read(ref _sonosVolumeUserVersion);
+            await ValidateTrayRoomAsync(room, CancellationToken.None);
+        }
+        catch (InvalidOperationException ex)
+        {
+            if (version != Interlocked.Read(ref _sonosVolumeUserVersion)) return;
+            VolumeKnown = false;
+            ShowNotification("Check room", ex.Message, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning);
+            return;
+        }
+        if (version != Interlocked.Read(ref _sonosVolumeUserVersion)) return;
+
+        // Sonos may have been adjusted from a phone while the window was hidden.
+        // Refresh the group snapshot before using the same write path as the slider.
+        await RefreshSonosVolumeAsync();
+        if (!VolumeKnown || version != Interlocked.Read(ref _sonosVolumeUserVersion)) return;
+        SonosVolume = Math.Clamp(SonosVolume + step, 0, 100);
+        await _pendingVolumeWrite;
+    }
+
+    [RelayCommand]
+    public async Task RefreshSonosVolumeAsync()
+    {
+        var speaker = SelectedSpeaker;
+        if (speaker == null) return;
+
+        var versionAtRefreshStart = Interlocked.Read(ref _sonosVolumeUserVersion);
+        await _pendingVolumeWrite;
+        if (versionAtRefreshStart != Interlocked.Read(ref _sonosVolumeUserVersion)) return;
+        SonosVolumeStatus = "Reading volume…";
+        try
+        {
             var controller = Pipeline.Controller;
             // Capture each group member's current level first, so later
             // SetGroupVolume calls scale the whole group and keep the rooms'
@@ -1107,18 +1223,49 @@ public sealed partial class MainViewModel : ObservableObject
             _updatingSonosVolumeFromDevice = true;
             try { SonosVolume = volume; }
             finally { _updatingSonosVolumeFromDevice = false; }
-            SonosVolumeStatus = $"Sonos volume: {volume}%";
+            VolumeKnown = true;
+            SonosVolumeStatus = "";
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Failed to read Sonos volume");
-            SonosVolumeStatus = "Could not read Sonos volume";
+            if (versionAtRefreshStart == Interlocked.Read(ref _sonosVolumeUserVersion))
+            {
+                VolumeKnown = false;
+                SonosVolumeStatus = "Could not read volume. Refresh to retry.";
+            }
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanStart))]
-    public async Task StartAsync()
+    private async Task ValidateTrayRoomAsync(SonosDevice room, CancellationToken ct)
     {
+        try
+        {
+            var device = await _discovery.LookupAsync(room.Ip, room.Port, ct);
+            if (string.Equals(device.Udn, room.Udn, StringComparison.OrdinalIgnoreCase))
+            {
+                var groups = await _topology.ResolveCoordinatorsAsync([device], ct);
+                ct.ThrowIfCancellationRequested();
+                if (groups.Any(room.MatchesPlaybackGroup)) return;
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Log.Warning(ex, "Could not verify tray playback destination");
+        }
+        ct.ThrowIfCancellationRequested();
+        throw new InvalidOperationException("The selected room or group could not be verified. Rescan and choose a room to continue.");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanStart))]
+    public async Task StartAsync(TrayRoute? trayRoute, CancellationToken cancellationToken)
+    {
+        if (trayRoute != null && trayRoute != CurrentRoute)
+        {
+            ShowNotification("Selection changed", "Review the source and room before starting.",
+                Microsoft.UI.Xaml.Controls.InfoBarSeverity.Warning);
+            return;
+        }
         var speaker = SelectedSpeaker;
         if (speaker == null) return;
         if (IsProcessSourceSelected && SelectedProcess == null)
@@ -1147,8 +1294,27 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsErrorVisible = false;
             StateLabel = "Starting…";
-            await StartPipelineAsync(speaker);
+            if (trayRoute != null)
+            {
+                await ValidateTrayRoomAsync(speaker, cancellationToken);
+                if (trayRoute.Process is { } process)
+                {
+                    var showAll = ShowAllAudioSessions;
+                    var sessions = await Task.Run(() =>
+                        ProcessLoopbackSource.EnumerateActiveAudioProcessesWithDiagnostics(showAll), cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!sessions.Processes.Any(p => p.Pid == process.Pid &&
+                        string.Equals(p.Name, process.Name, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("The selected app is no longer available. Refresh apps and select it again.");
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (trayRoute != CurrentRoute)
+                    throw new InvalidOperationException("The selection changed. Check the source and room before starting.");
+            }
+            await StartPipelineAsync(speaker, cancellationToken);
             _core.FinishStart();
+            if (!Pipeline.Format.IsPcm() && Pipeline.EncoderBitRate > 0)
+                EncoderLabel = $"AAC {Pipeline.EncoderBitRate / 1000} kbps";
             StateLabel = "Streaming";
             PlaybackTargetLabel = speaker.FriendlyName;
 
@@ -1157,16 +1323,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Start failed");
-            try { await Pipeline.StopAsync(speaker); } catch { }
-            try { _core.BeginStop(); _core.FinishStop(); } catch { }
+            var cancelled = cancellationToken.IsCancellationRequested && ex is OperationCanceledException;
+            if (!cancelled) Log.Error(ex, "Start failed");
+            await StopPipelineAsync();
+            if (cancelled) return;
 
-            var message = IsProcessSourceSelected
+            var message = IsProcessSourceSelected && trayRoute == null
                 ? $"{ex.Message} Retry or explicitly select Whole system to share all PC audio."
                 : ex.Message;
             ShowNotification("Stream Error", message, Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error);
-            StateLabel = "Idle";
-            OnPropertyChanged(nameof(SelectedSpeakerLabel));
         }
     }
 
@@ -1208,22 +1373,40 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanStop))]
     public async Task StopAsync()
     {
+        // Let Start unwind before tearing down the capture and server it owns.
+        // Quit from the tray also awaits this command.
+        if (_core.State == AppState.Starting)
+        {
+            StateLabel = "Stopping…";
+            StartCommand.Cancel();
+            if (StartCommand.ExecutionTask is { } pending) await pending;
+            return;
+        }
+
+        if (_core.State == AppState.Streaming)
+            await StopPipelineAsync();
+    }
+
+    private async Task StopPipelineAsync()
+    {
         try
         {
             _core.BeginStop();
             StateLabel = "Stopping…";
             var speaker = _core.Selection.Speaker;
             await Pipeline.StopAsync(speaker);
-            _core.FinishStop();
-            StateLabel = "Idle";
-            PlaybackTargetLabel = SelectedSpeaker?.FriendlyName ?? "No room selected";
-            InputFormatLabel = "—";
-            ClientCount = 0;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Stop failed");
-            try { _core.FinishStop(); } catch { }
+        }
+        finally
+        {
+            if (_core.State == AppState.Stopping) _core.FinishStop();
+            PlaybackTargetLabel = SelectedSpeakerLabel;
+            InputFormatLabel = "—";
+            EncoderLabel = SelectedFormat.DisplayName();
+            ClientCount = 0;
             StateLabel = "Idle";
         }
     }
