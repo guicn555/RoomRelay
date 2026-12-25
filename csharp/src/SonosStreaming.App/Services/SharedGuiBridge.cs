@@ -10,11 +10,14 @@ public sealed class SharedGuiBridge(MainViewModel vm) : IDisposable
 {
     private readonly float[] _silentSpectrum = new float[64];
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private bool _disposed;
 
     public void Initialize(Window window)
     {
         void UpdateVisibility()
         {
+            // WinUI can deliver a final visibility event after the window is closed.
+            if (_disposed) return;
             vm.WindowVisible = window.Visible &&
                 window.AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
             UpdateTimer();
@@ -51,7 +54,7 @@ public sealed class SharedGuiBridge(MainViewModel vm) : IDisposable
 
     private void UpdateTimer()
     {
-        if (vm.WindowVisible && vm.StateLabel == "Streaming")
+        if (!_disposed && vm.WindowVisible && vm.StateLabel == "Streaming")
         {
             _timer.Start();
             return;
@@ -68,5 +71,11 @@ public sealed class SharedGuiBridge(MainViewModel vm) : IDisposable
         }
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Stop();
+        vm.WindowVisible = false;
+        vm.Pipeline.AnalyzeSpectrum = false;
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -11,6 +12,9 @@ namespace SonosStreaming.App.Views;
 
 public sealed partial class MainPage : Page
 {
+    private bool _isExtraWide;
+    private (bool Sound, bool Spectrum) _panelsBeforeExtraWide;
+
     public MainViewModel ViewModel { get; }
 
     public MainPage()
@@ -25,10 +29,28 @@ public sealed partial class MainPage : Page
                 view.Right > 0 && view.Bottom > 0 && view.Left < SpectrumDisplay.ActualWidth &&
                 view.Top < SpectrumDisplay.ActualHeight;
         };
+        LayoutStates.CurrentStateChanged += (_, args) => OnLayoutChanged(args.NewState == ExtraWide);
         SpectrumPanel.Collapsed += (_, _) => ViewModel.SpectrumInView = false;
-        LeftPaneScrollViewer.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPanePointerWheelChanged), true);
-        RightPaneScrollViewer.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPanePointerWheelChanged), true);
+        PlaybackScroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPanePointerWheelChanged), true);
+        PlaybackState.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            FrameworkElementAutomationPeer.FromElement(PlaybackState)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged));
+        Notice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) =>
+        {
+            if (Notice.IsOpen) PlaybackScroll.ChangeView(null, 0, null, disableAnimation: true);
+        });
         Loaded += async (_, _) => await ViewModel.RescanCommand.ExecuteAsync(null);
+    }
+
+    // Very wide windows have room for both settings panels, so open them there
+    // and put them back the way the user had them when the window shrinks.
+    private void OnLayoutChanged(bool extraWide)
+    {
+        if (extraWide == _isExtraWide) return;
+        _isExtraWide = extraWide;
+        if (extraWide)
+            _panelsBeforeExtraWide = (SoundPanel.IsExpanded, SpectrumPanel.IsExpanded);
+        SoundPanel.IsExpanded = extraWide || _panelsBeforeExtraWide.Sound;
+        SpectrumPanel.IsExpanded = extraWide || _panelsBeforeExtraWide.Spectrum;
     }
 
     private void OnPanePointerWheelChanged(object sender, PointerRoutedEventArgs e)
@@ -59,13 +81,11 @@ public sealed partial class MainPage : Page
 
     private void WholeSystemRadio_Checked(object sender, RoutedEventArgs e)
     {
-        ViewModel.IsProcessSourceSelected = false;
         ViewModel.SelectSourceCommand.Execute(AudioSourceSelection.WholeSystem);
     }
 
     private void ProcessRadio_Checked(object sender, RoutedEventArgs e)
     {
-        ViewModel.IsProcessSourceSelected = true;
         ViewModel.SelectSourceCommand.Execute(AudioSourceSelection.Process);
     }
 
@@ -99,8 +119,11 @@ public sealed partial class MainPage : Page
         var dialog = new ContentDialog
         {
             Title = "About RoomRelay",
-            Content = $"{ViewModel.AppVersionLabel}\nby guicn555\n\nStreams Windows audio to Sonos speakers over your local network.",
+            Content = ViewModel,
+            ContentTemplate = (DataTemplate)Resources["AboutContent"],
             CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close,
+            RequestedTheme = ActualTheme,
             XamlRoot = XamlRoot,
         };
 

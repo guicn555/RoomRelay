@@ -288,7 +288,13 @@ public sealed class TopologyResolver : ITopologyResolver
             _ => $"{memberNames[0]} + {memberNames.Count - 1} rooms",
         };
 
-        return endpoint with { FriendlyName = name, Udn = $"uuid:{group.CoordinatorUuid}" };
+        return endpoint with
+        {
+            FriendlyName = name,
+            Udn = $"uuid:{group.CoordinatorUuid}",
+            GroupMemberIds = string.Join(",", group.Members.Select(m => m.Uuid).Order(StringComparer.Ordinal)),
+            VisibleRoomCount = group.Members.Count(m => m.Invisible != "1"),
+        };
     }
 
     private static SonosDevice? DeviceFromMember(SonosZoneMember? member, string uuid)

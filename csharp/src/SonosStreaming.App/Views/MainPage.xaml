@@ -2,10 +2,8 @@
     x:Class="SonosStreaming.App.Views.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:SonosStreaming.App"
     xmlns:controls="using:SonosStreaming.App.Controls"
     xmlns:viewmodels="using:SonosStreaming.App.ViewModels"
-    xmlns:state="using:SonosStreaming.Core.State"
     xmlns:converters="using:SonosStreaming.App.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -14,431 +12,456 @@
 
     <Page.Resources>
         <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
-        <converters:StreamingFormatConverter x:Key="StreamingFormatConverter" />
 
-        <Style x:Key="CardBorderStyle" TargetType="Border">
+        <Style x:Key="PlaybackCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="16" />
+            <Setter Property="Padding" Value="16,14" />
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Details" TargetType="Expander">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
-        <Style x:Key="SectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
+        <DataTemplate x:Key="AboutContent" x:DataType="viewmodels:MainViewModel">
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Image Width="44" Height="44" AutomationProperties.AccessibilityView="Raw">
+                        <Image.Source>
+                            <BitmapImage UriSource="ms-appx:///Assets/roomrelay-mark.png"
+                                         DecodePixelType="Logical" DecodePixelWidth="44" />
+                        </Image.Source>
+                    </Image>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="{x:Bind AppVersionLabel}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="by guicn555" Style="{StaticResource Hint}" />
+                    </StackPanel>
+                </Grid>
+                <TextBlock Text="Stream audio from your PC to Sonos speakers over your local network." TextWrapping="Wrap" />
+                <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Support RoomRelay" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="RoomRelay is free and open source. If you enjoy using it, you can help me maintain and improve it." TextWrapping="Wrap" />
+                        <HyperlinkButton NavigateUri="https://github.com/sponsors/guicn555"
+                            AutomationProperties.Name="Sponsor guicn555 on GitHub"
+                            ToolTipService.ToolTip="Open GitHub Sponsors in your browser">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xEB51;" FontSize="16" />
+                                <TextBlock Text="Sponsor on GitHub" />
+                            </StackPanel>
+                        </HyperlinkButton>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
     </Page.Resources>
 
-    <Grid Padding="12" MinWidth="816" MinHeight="620">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="380" />
-            <ColumnDefinition Width="12" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="LayoutStates">
+                <VisualState x:Name="Wide">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="760" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="SourceCard.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="RoomCard.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="RoomCard.(Grid.Row)" Value="0" />
+                        <Setter Target="RoomCard.(Grid.Column)" Value="1" />
+                        <Setter Target="RoomCard.Margin" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+                <!-- Maximized and other very wide windows: settings panels sit under the cards. -->
+                <VisualState x:Name="ExtraWide">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="1200" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="SourceCard.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="RoomCard.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="RoomCard.(Grid.Row)" Value="0" />
+                        <Setter Target="RoomCard.(Grid.Column)" Value="1" />
+                        <Setter Target="RoomCard.Margin" Value="0" />
+                        <Setter Target="PlaybackContent.MaxWidth" Value="1440" />
+                        <Setter Target="TransportContent.MaxWidth" Value="1400" />
+                        <Setter Target="SoundPanel.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="SpectrumPanel.(Grid.ColumnSpan)" Value="1" />
+                        <Setter Target="SpectrumPanel.(Grid.Row)" Value="0" />
+                        <Setter Target="SpectrumPanel.(Grid.Column)" Value="1" />
+                        <Setter Target="ConnectionPanel.(Grid.Row)" Value="1" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="6" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <Border Grid.Row="0" Grid.ColumnSpan="3"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16,10">
-            <Grid ColumnSpacing="16">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Spacing="2">
-                    <TextBlock Text="RoomRelay" Style="{StaticResource SubtitleTextBlockStyle}" />
-                    <TextBlock Text="Stream Windows audio to Sonos speakers on your local network." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Command="{x:Bind ViewModel.OpenLogsFolderCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE838;" FontSize="14" />
-                            <TextBlock Text="Logs" VerticalAlignment="Center" />
+        <ScrollViewer x:Name="PlaybackScroll" HorizontalScrollMode="Disabled" VerticalScrollMode="Auto">
+            <!-- A ScrollViewer places width-capped content off-centre, so the Grid does the centring. -->
+            <Grid>
+                <StackPanel x:Name="PlaybackContent" Padding="20,8,20,20" Spacing="10" MaxWidth="1040" HorizontalAlignment="Stretch">
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Text="Playback" Style="{StaticResource TitleTextBlockStyle}"
+                                   VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                            <Button AutomationProperties.Name="Help" ToolTipService.ToolTip="Help and diagnostics">
+                                <FontIcon Glyph="&#xE897;" FontSize="16" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuFlyoutItem Text="Open logs folder" Command="{x:Bind ViewModel.OpenLogsFolderCommand}" />
+                                        <MenuFlyoutItem Text="Create diagnostics package" Command="{x:Bind ViewModel.CreateDiagnosticsPackageCommand}" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="About RoomRelay" Click="AboutMenuItem_Click" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                            <Button AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings">
+                                <FontIcon Glyph="&#xE713;" FontSize="16" />
+                                <Button.Flyout>
+                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                        <MenuFlyoutSubItem Text="Theme">
+                                            <MenuFlyoutItem Text="System" Click="ThemeSystemMenuItem_Click" />
+                                            <MenuFlyoutItem Text="Light" Click="ThemeLightMenuItem_Click" />
+                                            <MenuFlyoutItem Text="Dark" Click="ThemeDarkMenuItem_Click" />
+                                        </MenuFlyoutSubItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="Quit RoomRelay" Click="QuitMenuItem_Click" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
                         </StackPanel>
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.CreateDiagnosticsPackageCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE9D9;" FontSize="14" />
-                            <TextBlock Text="Diagnostics" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Button>
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE713;" FontSize="14" />
-                            <TextBlock Text="Settings" VerticalAlignment="Center" />
-                            <FontIcon Glyph="&#xE70D;" FontSize="10" />
-                        </StackPanel>
-                        <Button.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutSubItem Text="Theme">
-                                    <MenuFlyoutItem Text="System" Click="ThemeSystemMenuItem_Click" />
-                                    <MenuFlyoutItem Text="Light" Click="ThemeLightMenuItem_Click" />
-                                    <MenuFlyoutItem Text="Dark" Click="ThemeDarkMenuItem_Click" />
-                                </MenuFlyoutSubItem>
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Text="About RoomRelay" Click="AboutMenuItem_Click" />
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Text="Quit RoomRelay" Click="QuitMenuItem_Click" />
-                            </MenuFlyout>
-                        </Button.Flyout>
-                    </Button>
+                    </Grid>
+
+                    <InfoBar x:Name="Notice" Title="{x:Bind ViewModel.NotificationTitle, Mode=OneWay}"
+                        Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                        IsOpen="{x:Bind ViewModel.IsErrorVisible, Mode=OneWay}"
+                        Severity="{x:Bind ViewModel.NotificationSeverity, Mode=OneWay}"
+                        CloseButtonClick="ErrorInfoBar_CloseButtonClick" />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border x:Name="SourceCard" Grid.ColumnSpan="2" Style="{StaticResource PlaybackCard}">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <FontIcon Glyph="&#xE7F4;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Audio source" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                                <ContentControl HorizontalContentAlignment="Stretch" IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}">
+                                    <StackPanel Spacing="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="16">
+                                            <RadioButton Content="Whole system" GroupName="Source" Checked="WholeSystemRadio_Checked"
+                                                IsChecked="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay}" />
+                                            <RadioButton Content="Per application" GroupName="Source" Checked="ProcessRadio_Checked"
+                                                IsChecked="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox HorizontalAlignment="Stretch" PlaceholderText="Select application"
+                                                    AutomationProperties.Name="Application" DisplayMemberPath="DisplayName"
+                                                    ItemsSource="{x:Bind ViewModel.AudioProcesses, Mode=OneWay}"
+                                                    SelectedItem="{x:Bind ViewModel.SelectedProcess, Mode=TwoWay}" />
+                                                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshAudioProcessesCommand}"
+                                                    ToolTipService.ToolTip="Refresh apps" AutomationProperties.Name="Refresh apps">
+                                                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                                </Button>
+                                            </Grid>
+                                            <CheckBox Content="Show all audio sessions" IsChecked="{x:Bind ViewModel.ShowAllAudioSessions, Mode=TwoWay}" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="{x:Bind ViewModel.AudioProcessStatus, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <CheckBox Content="Capture all outputs" IsChecked="{x:Bind ViewModel.CaptureAllOutputs, Mode=TwoWay}"
+                                            Visibility="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="{x:Bind ViewModel.SourceStatusLabel, Mode=OneWay}" />
+                                        <CheckBox Margin="0,6,0,0" Content="Mute PC output" IsChecked="{x:Bind ViewModel.MutePcOutput, Mode=TwoWay}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="Mutes all apps on the default output. Turn this off if Sonos plays silence." />
+                                    </StackPanel>
+                                </ContentControl>
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="RoomCard" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" Style="{StaticResource PlaybackCard}">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <FontIcon Glyph="&#xE767;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="Sonos room or group" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                                <ComboBox ItemsSource="{x:Bind ViewModel.Speakers, Mode=OneWay}"
+                                    SelectedItem="{x:Bind ViewModel.SelectedSpeaker, Mode=TwoWay}"
+                                    IsEnabled="{x:Bind ViewModel.CanEditRooms, Mode=OneWay}"
+                                    DisplayMemberPath="FriendlyName" PlaceholderText="Select a room"
+                                    HorizontalAlignment="Stretch" AutomationProperties.Name="Sonos room or group"
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.PlaybackTargetLabel, Mode=OneWay}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Command="{x:Bind ViewModel.RescanCommand}" AutomationProperties.Name="Rescan rooms">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon Glyph="&#xE72C;" FontSize="14"
+                                                Visibility="{x:Bind ViewModel.RescanCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}" />
+                                            <ProgressRing Width="16" Height="16" IsActive="{x:Bind ViewModel.RescanCommand.IsRunning, Mode=OneWay}"
+                                                Visibility="{x:Bind ViewModel.RescanCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                            <TextBlock Text="Rescan" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Content="Add by IP" IsEnabled="{x:Bind ViewModel.CanEditRooms, Mode=OneWay}">
+                                        <Button.Flyout>
+                                            <Flyout Placement="Bottom">
+                                                <StackPanel Width="290" Spacing="8">
+                                                    <TextBlock Text="Add by IP" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock
+                                                        Text="RoomRelay saves this address for future scans. Most speakers use port 1400."
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        TextWrapping="Wrap" />
+                                                    <Grid ColumnSpacing="8" Margin="0,4,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="72" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox
+                                                            Header="IP address"
+                                                            PlaceholderText="192.168.1.50"
+                                                            Text="{x:Bind ViewModel.ManualSpeakerIp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                            IsEnabled="{x:Bind ViewModel.CanEditRooms, Mode=OneWay}" />
+                                                        <TextBox
+                                                            Grid.Column="1"
+                                                            Header="Port"
+                                                            Text="{x:Bind ViewModel.ManualSpeakerPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                            IsEnabled="{x:Bind ViewModel.CanEditRooms, Mode=OneWay}"
+                                                            MaxLength="5" />
+                                                    </Grid>
+                                                    <Button HorizontalAlignment="Stretch" Command="{x:Bind ViewModel.AddManualSpeakerCommand}">
+                                                        <Grid HorizontalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6"
+                                                                Visibility="{x:Bind ViewModel.AddManualSpeakerCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
+                                                                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                                                <TextBlock Text="Add manual speaker" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8"
+                                                                Visibility="{x:Bind ViewModel.AddManualSpeakerCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                                <ProgressRing IsActive="{x:Bind ViewModel.AddManualSpeakerCommand.IsRunning, Mode=OneWay}" Width="14" Height="14" />
+                                                                <TextBlock Text="Adding..." VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Button>
+                                                    <TextBlock
+                                                        Text="{x:Bind ViewModel.ManualSpeakerStatus, Mode=OneWay}"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        TextWrapping="Wrap" />
+                                                    <TextBlock Text="Saved manual IPs" Margin="0,8,0,0" />
+                                                    <Grid ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <ComboBox
+                                                            ItemsSource="{x:Bind ViewModel.SavedManualSpeakerEndpoints, Mode=OneWay}"
+                                                            SelectedItem="{x:Bind ViewModel.SelectedManualSpeakerEndpoint, Mode=TwoWay}"
+                                                            DisplayMemberPath="DisplayName"
+                                                            AutomationProperties.Name="Saved manual IPs"
+                                                            PlaceholderText="No saved manual IPs"
+                                                            IsEnabled="{x:Bind ViewModel.CanEditRooms, Mode=OneWay}"
+                                                            HorizontalAlignment="Stretch" />
+                                                        <Button Grid.Column="1" Content="Remove" Command="{x:Bind ViewModel.RemoveManualSpeakerCommand}" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Flyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Bind ViewModel.DiscoveryStatus, Mode=OneWay}" />
+                                <Grid Margin="0,6,0,0">
+                                    <TextBlock Text="Room volume" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock HorizontalAlignment="Right" Text="{x:Bind ViewModel.RoomVolumeLabel, Mode=OneWay}" />
+                                </Grid>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Slider Minimum="0" Maximum="100" StepFrequency="1" AutomationProperties.Name="Room volume"
+                                        IsEnabled="{x:Bind ViewModel.HasRoom, Mode=OneWay}"
+                                        Value="{x:Bind ViewModel.SonosVolume, Mode=TwoWay}" />
+                                    <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshSonosVolumeCommand}"
+                                        IsEnabled="{x:Bind ViewModel.HasRoom, Mode=OneWay}"
+                                        ToolTipService.ToolTip="Refresh room volume" AutomationProperties.Name="Refresh room volume">
+                                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                    </Button>
+                                </Grid>
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Bind ViewModel.SonosVolumeStatus, Mode=OneWay}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Grid ColumnSpacing="12" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Expander x:Name="SoundPanel" Grid.ColumnSpan="2" Style="{StaticResource Details}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE823;" FontSize="16" />
+                                    <TextBlock Text="Sound and delay" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock Text="{x:Bind ViewModel.EncoderLabel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{x:Bind ViewModel.LatencyModeLabel, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Header="Format" HorizontalAlignment="Stretch"
+                                        ItemsSource="{x:Bind ViewModel.AvailableFormatNames}"
+                                        SelectedIndex="{x:Bind ViewModel.SelectedFormatIndex, Mode=TwoWay}"
+                                        IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}" />
+                                    <ComboBox Grid.Column="1" Header="Latency mode" HorizontalAlignment="Stretch"
+                                        ItemsSource="{x:Bind ViewModel.AvailableLatencyModeNames}"
+                                        SelectedIndex="{x:Bind ViewModel.SelectedLatencyModeIndex, Mode=TwoWay}"
+                                        IsEnabled="{x:Bind ViewModel.CanSelectLatencyMode, Mode=OneWay}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Bind ViewModel.LatencyModeHelp, Mode=OneWay}" />
+                                <Slider Header="Stream gain (×)" Minimum="0" Maximum="8" StepFrequency="0.05"
+                                    Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Adjusts the signal before it reaches Sonos. Keep at 1× for the original level." />
+                                <Slider Header="Stereo balance" Minimum="-1" Maximum="1" StepFrequency="0.01"
+                                    Value="{x:Bind ViewModel.Balance, Mode=TwoWay}" />
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Slider Header="Left delay (ms)" Minimum="0" Maximum="100" StepFrequency="0.5"
+                                        Value="{x:Bind ViewModel.DelayMsL, Mode=TwoWay}" />
+                                    <Slider Grid.Column="1" Header="Right delay (ms)" Minimum="0" Maximum="100" StepFrequency="0.5"
+                                        Value="{x:Bind ViewModel.DelayMsR, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <Expander x:Name="SpectrumPanel" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Details}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE9E9;" FontSize="16" />
+                                    <TextBlock Text="Levels and EQ" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Input spectrum" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <controls:SpectrumControl x:Name="SpectrumDisplay" Height="88" Levels="{x:Bind ViewModel.Spectrum, Mode=OneWay}" />
+                                <CheckBox Content="Link left and right gain" IsChecked="{x:Bind ViewModel.GainLinked, Mode=TwoWay}" />
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Slider Header="Left gain (×)" Minimum="0" Maximum="3" StepFrequency="0.01"
+                                        Value="{x:Bind ViewModel.GainL, Mode=TwoWay}" />
+                                    <Slider Grid.Column="1" Header="Right gain (×)" Minimum="0" Maximum="3" StepFrequency="0.01"
+                                        Value="{x:Bind ViewModel.GainR, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Slider Header="Low (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5"
+                                        Value="{x:Bind ViewModel.EqLowDb, Mode=TwoWay}" />
+                                    <Slider Grid.Column="1" Header="Mid (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5"
+                                        Value="{x:Bind ViewModel.EqMidDb, Mode=TwoWay}" />
+                                    <Slider Grid.Column="2" Header="High (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5"
+                                        Value="{x:Bind ViewModel.EqHighDb, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </Expander>
+
+                        <Expander x:Name="ConnectionPanel" Grid.Row="2" Grid.ColumnSpan="2" Style="{StaticResource Details}">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <FontIcon Glyph="&#xE946;" FontSize="16" />
+                                    <TextBlock Text="Connection details" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{x:Bind ViewModel.RouteLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                                <TextBlock Text="{x:Bind ViewModel.ClientStatusLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                                <TextBlock Text="Windows audio input" Margin="0,6,0,0" Style="{StaticResource Hint}" />
+                                <TextBlock Text="{x:Bind ViewModel.InputFormatLabel, Mode=OneWay}" TextWrapping="Wrap" />
+                                <TextBlock Text="Stream format" Margin="0,6,0,0" Style="{StaticResource Hint}" />
+                                <TextBlock Text="{x:Bind ViewModel.EncoderLabel, Mode=OneWay}" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Stereo pairs and grouped rooms appear as one destination. If a room is missing, check your VPN and allow RoomRelay through Windows Firewall on private networks." />
+                                <TextBlock Text="{x:Bind ViewModel.DiagnosticsStatus, Mode=OneWay}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                        </Expander>
+                    </Grid>
                 </StackPanel>
             </Grid>
-        </Border>
-
-        <InfoBar
-            Grid.Row="1"
-            Grid.ColumnSpan="3"
-            Margin="0,12,0,0"
-            Title="{x:Bind ViewModel.NotificationTitle, Mode=OneWay}"
-            Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
-            IsOpen="{x:Bind ViewModel.IsErrorVisible, Mode=OneWay}"
-            Severity="{x:Bind ViewModel.NotificationSeverity, Mode=OneWay}"
-            IsClosable="True"
-            CloseButtonClick="ErrorInfoBar_CloseButtonClick" />
-
-        <!-- Left panel -->
-        <ScrollViewer x:Name="LeftPaneScrollViewer" Grid.Row="2" Grid.Column="0" VerticalScrollMode="Auto">
-            <StackPanel Spacing="16">
-
-                <!-- Speakers -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="Rooms &amp; groups" Style="{StaticResource SectionHeaderStyle}" />
-                        <ListView
-                            ItemsSource="{x:Bind ViewModel.Speakers, Mode=OneWay}"
-                            SelectedItem="{x:Bind ViewModel.SelectedSpeaker, Mode=TwoWay}"
-                            DisplayMemberPath="FriendlyName"
-                            MaxHeight="180"
-                            SelectionMode="Single"
-                            IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}"
-                            Background="{x:Null}"
-                            BorderThickness="0" />
-                        <TextBlock
-                            Text="Grouped rooms and stereo pairs are shown as one Sonos playback target."
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Text="If no rooms appear, allow RoomRelay through Windows Firewall, disable VPN split tunneling, check that PC and Sonos are on the same subnet/VLAN, or add the room by IP."
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap" />
-                        <TextBlock
-                            Text="{x:Bind ViewModel.DiscoveryStatus, Mode=OneWay}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap" />
-                        <Button HorizontalAlignment="Stretch" Command="{x:Bind ViewModel.RescanCommand}">
-                            <Grid HorizontalAlignment="Center">
-                                <StackPanel x:Name="RescanIdle" Orientation="Horizontal" Spacing="6"
-                                    Visibility="{x:Bind ViewModel.RescanCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                    <FontIcon Glyph="&#xE777;" FontSize="14" />
-                                    <TextBlock Text="Rescan" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="RescanBusy" Orientation="Horizontal" Spacing="8"
-                                    Visibility="{x:Bind ViewModel.RescanCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ProgressRing IsActive="True" Width="14" Height="14" />
-                                    <TextBlock Text="Scanning…" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-                    </StackPanel>
-                </Border>
-
-                <!-- Manual speaker -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="Add by IP" Style="{StaticResource SectionHeaderStyle}" />
-                        <TextBlock
-                            Text="Use this if SSDP discovery misses a room. Manual entries are saved and included in future scans. Most Sonos speakers use port 1400."
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap" />
-                        <Grid ColumnSpacing="8" Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="72" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox
-                                Header="IP address"
-                                PlaceholderText="192.168.1.50"
-                                Text="{x:Bind ViewModel.ManualSpeakerIp, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                IsEnabled="{x:Bind ViewModel.CanAddManualSpeaker, Mode=OneWay}" />
-                            <TextBox
-                                Grid.Column="1"
-                                Header="Port"
-                                Text="{x:Bind ViewModel.ManualSpeakerPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                IsEnabled="{x:Bind ViewModel.CanAddManualSpeaker, Mode=OneWay}"
-                                MaxLength="5" />
-                        </Grid>
-                        <Button HorizontalAlignment="Stretch" Command="{x:Bind ViewModel.AddManualSpeakerCommand}">
-                            <Grid HorizontalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" Spacing="6"
-                                    Visibility="{x:Bind ViewModel.AddManualSpeakerCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                    <FontIcon Glyph="&#xE710;" FontSize="14" />
-                                    <TextBlock Text="Add manual speaker" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="8"
-                                    Visibility="{x:Bind ViewModel.AddManualSpeakerCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ProgressRing IsActive="True" Width="14" Height="14" />
-                                    <TextBlock Text="Adding..." VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-                        <TextBlock
-                            Text="{x:Bind ViewModel.ManualSpeakerStatus, Mode=OneWay}"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextWrapping="Wrap" />
-                        <TextBlock Text="Saved manual IPs" Margin="0,8,0,0" />
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ComboBox
-                                ItemsSource="{x:Bind ViewModel.SavedManualSpeakerEndpoints, Mode=OneWay}"
-                                SelectedItem="{x:Bind ViewModel.SelectedManualSpeakerEndpoint, Mode=TwoWay}"
-                                DisplayMemberPath="DisplayName"
-                                PlaceholderText="No saved manual IPs"
-                                IsEnabled="{x:Bind ViewModel.CanAddManualSpeaker, Mode=OneWay}"
-                                HorizontalAlignment="Stretch" />
-                            <Button Grid.Column="1" Content="Remove" Command="{x:Bind ViewModel.RemoveManualSpeakerCommand}" />
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!-- Source -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <ContentControl HorizontalContentAlignment="Stretch" IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}">
-                    <StackPanel Spacing="8">
-                        <TextBlock Text="Source" Style="{StaticResource SectionHeaderStyle}" />
-                        <RadioButton x:Name="WholeSystemRadio" Content="Whole system" GroupName="Source" IsChecked="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay}" Checked="WholeSystemRadio_Checked" />
-                        <RadioButton x:Name="ProcessRadio" Content="Per application" GroupName="Source" IsChecked="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}" Checked="ProcessRadio_Checked" />
-                        <TextBlock Text="Per-application capture uses Windows process loopback and works best on current Windows 11 builds. Use Whole system if an app does not appear or cannot start." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ComboBox
-                                ItemsSource="{x:Bind ViewModel.AudioProcesses, Mode=OneWay}"
-                                SelectedItem="{x:Bind ViewModel.SelectedProcess, Mode=TwoWay}"
-                                DisplayMemberPath="DisplayName"
-                                PlaceholderText="Select application"
-                                IsEnabled="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}"
-                                MaxHeight="200"
-                                HorizontalAlignment="Stretch" />
-                            <Button
-                                Grid.Column="1"
-                                Content="Refresh apps"
-                                Command="{x:Bind ViewModel.RefreshAudioProcessesCommand}"
-                                IsEnabled="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}" />
-                        </Grid>
-                        <CheckBox
-                            Content="Show all audio sessions"
-                            IsChecked="{x:Bind ViewModel.ShowAllAudioSessions, Mode=TwoWay}"
-                            IsEnabled="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay}" />
-                        <TextBlock Text="{x:Bind ViewModel.AudioProcessStatus, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Button
-                            Content="Select whole system (all PC audio)"
-                            Command="{x:Bind ViewModel.UseWholeSystemSourceCommand}"
-                            Visibility="{x:Bind ViewModel.IsProcessSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                        <CheckBox Content="Capture all outputs (compatibility mode)"
-                            IsChecked="{x:Bind ViewModel.CaptureAllOutputs, Mode=TwoWay}"
-                            Visibility="{x:Bind ViewModel.IsWholeSystemSourceSelected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                        <TextBlock Text="{x:Bind ViewModel.SourceStatusLabel, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <CheckBox Content="Mute PC output" IsChecked="{x:Bind ViewModel.MutePcOutput, Mode=TwoWay}" />
-                        <TextBlock Text="Mutes all local apps. If Sonos plays silence, turn this off and restart streaming. You may hear an echo." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="Format" Margin="0,8,0,0" />
-                        <TextBlock Text="AAC is the stable default with Sonos buffering latency. LPCM is lower-latency, high-bandwidth, and experimental." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ComboBox
-                            x:Name="FormatComboBox"
-                            ItemsSource="{x:Bind ViewModel.AvailableFormatNames}"
-                            SelectedIndex="{x:Bind ViewModel.SelectedFormatIndex, Mode=TwoWay}"
-                            IsEnabled="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay}"
-                            HorizontalAlignment="Stretch" />
-                        <TextBlock Text="Latency mode" Margin="0,8,0,0" />
-                        <ComboBox
-                            ItemsSource="{x:Bind ViewModel.AvailableLatencyModeNames}"
-                            SelectedIndex="{x:Bind ViewModel.SelectedLatencyModeIndex, Mode=TwoWay}"
-                            IsEnabled="{x:Bind ViewModel.CanSelectLatencyMode, Mode=OneWay}"
-                            HorizontalAlignment="Stretch" />
-                        <TextBlock Text="{x:Bind ViewModel.LatencyModeHelp, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                    </ContentControl>
-                </Border>
-
-                <!-- Transport -->
-                <Border Style="{StaticResource CardBorderStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" MinWidth="130" Command="{x:Bind ViewModel.StartCommand}">
-                            <Grid HorizontalAlignment="Center">
-                                <StackPanel x:Name="StartIdle" Orientation="Horizontal" Spacing="6"
-                                    Visibility="{x:Bind ViewModel.StartCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                    <FontIcon Glyph="&#xE768;" FontSize="14" />
-                                    <TextBlock Text="Start" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="StartBusy" Orientation="Horizontal" Spacing="8"
-                                    Visibility="{x:Bind ViewModel.StartCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ProgressRing IsActive="True" Width="14" Height="14" />
-                                    <TextBlock Text="Starting…" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-                        <Button HorizontalAlignment="Stretch" MinWidth="130" Command="{x:Bind ViewModel.StopCommand}">
-                            <Grid HorizontalAlignment="Center">
-                                <StackPanel x:Name="StopIdle" Orientation="Horizontal" Spacing="6"
-                                    Visibility="{x:Bind ViewModel.StopCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
-                                    <FontIcon Glyph="&#xE71A;" FontSize="14" />
-                                    <TextBlock Text="Stop" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <StackPanel x:Name="StopBusy" Orientation="Horizontal" Spacing="8"
-                                    Visibility="{x:Bind ViewModel.StopCommand.IsRunning, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                                    <ProgressRing IsActive="True" Width="14" Height="14" />
-                                    <TextBlock Text="Stopping…" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Grid>
-                        </Button>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
         </ScrollViewer>
 
-        <!-- Right panel -->
-        <ScrollViewer x:Name="RightPaneScrollViewer" Grid.Row="2" Grid.Column="2" VerticalScrollMode="Auto" HorizontalScrollMode="Disabled">
-            <StackPanel Spacing="16">
-
-                <!-- Levels -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Levels" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <StackPanel Spacing="6">
-                        <controls:VuMeterControl Height="36" ValueL="{x:Bind ViewModel.VuL, Mode=OneWay}" ValueR="{x:Bind ViewModel.VuR, Mode=OneWay}" />
-                        <TextBlock Text="{x:Bind ViewModel.ClippingStatusLabel, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Volume & Balance -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Volume &amp; Balance" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="These controls change the RoomRelay stream before it reaches Sonos; they do not change Sonos device volume." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Slider Header="Stream volume" Minimum="0" Maximum="8" StepFrequency="0.05"
-                            Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                        <TextBlock Text="Stereo balance" Margin="0,8,0,0" />
-                        <Slider Minimum="-1" Maximum="1" StepFrequency="0.01"
-                            Value="{x:Bind ViewModel.Balance, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                        <TextBlock Text="Sonos device volume" Margin="0,8,0,0" />
-                        <Slider Minimum="0" Maximum="100" StepFrequency="1"
-                            Value="{x:Bind ViewModel.SonosVolume, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="Refresh" Command="{x:Bind ViewModel.RefreshSonosVolumeCommand}" />
-                        </StackPanel>
-                        <TextBlock Text="{x:Bind ViewModel.SonosVolumeStatus, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Channel Gain -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Channel gain" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <StackPanel Spacing="8">
-                        <CheckBox Content="Link L / R" IsChecked="{x:Bind ViewModel.GainLinked, Mode=TwoWay}" />
-                        <Slider Header="Left" Minimum="0" Maximum="3" StepFrequency="0.01"
-                            Value="{x:Bind ViewModel.GainL, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                        <Slider Header="Right" Minimum="0" Maximum="3" StepFrequency="0.01"
-                            Value="{x:Bind ViewModel.GainR, Mode=TwoWay}" HorizontalAlignment="Stretch" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Equalizer -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Equalizer" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Stretch">
-                        <Slider Header="Low (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5" Width="90"
-                            Value="{x:Bind ViewModel.EqLowDb, Mode=TwoWay}" />
-                        <Slider Header="Mid (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5" Width="90"
-                            Value="{x:Bind ViewModel.EqMidDb, Mode=TwoWay}" />
-                        <Slider Header="High (dB)" Minimum="-12" Maximum="12" StepFrequency="0.5" Width="90"
-                            Value="{x:Bind ViewModel.EqHighDb, Mode=TwoWay}" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Delay -->
-                <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Per-channel delay" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="16">
-                        <Slider Header="Left (ms)" Minimum="0" Maximum="100" StepFrequency="0.5" Width="160"
-                            Value="{x:Bind ViewModel.DelayMsL, Mode=TwoWay}" />
-                        <Slider Header="Right (ms)" Minimum="0" Maximum="100" StepFrequency="0.5" Width="160"
-                            Value="{x:Bind ViewModel.DelayMsR, Mode=TwoWay}" />
-                    </StackPanel>
-                </Expander>
-
-                <!-- Spectrum -->
-                <Expander x:Name="SpectrumPanel" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-                    <Expander.Header>
-                        <TextBlock Text="Input spectrum" Style="{StaticResource SectionHeaderStyle}" Margin="0" />
-                    </Expander.Header>
-                    <controls:SpectrumControl x:Name="SpectrumDisplay" Height="80" HorizontalAlignment="Stretch" Levels="{x:Bind ViewModel.Spectrum, Mode=OneWay}" />
-                </Expander>
-
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Status bar -->
-        <Border Grid.Row="4" Grid.ColumnSpan="3"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="12,8">
-            <Grid ColumnSpacing="12" VerticalAlignment="Center">
+        <!-- Keep transport reachable even when a notification or a settings panel grows. -->
+        <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Padding="20,14">
+            <Grid x:Name="TransportContent" MaxWidth="1000" ColumnSpacing="14">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Grid Grid.Column="0" ColumnSpacing="12" MinWidth="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="1.2*" MinWidth="120" />
-                        <ColumnDefinition Width="1.4*" MinWidth="140" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="1.2*" MinWidth="150" />
-                    </Grid.ColumnDefinitions>
-                    <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{x:Bind ViewModel.StatusBrush, Mode=OneWay}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.StateLabel, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.PlaybackTargetLabel, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.PlaybackTargetLabel, Mode=OneWay}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.InputFormatLabel, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.InputFormatLabel, Mode=OneWay}" />
-                    <TextBlock Grid.Column="4" Text="{x:Bind ViewModel.EncoderLabel, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="5" Text="{x:Bind ViewModel.LatencyModeLabel, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="6" Text="{x:Bind ViewModel.ClientStatusLabel, Mode=OneWay}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind ViewModel.ClientStatusLabel, Mode=OneWay}" />
+                <Grid Width="10" Height="10">
+                    <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Ellipse Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                        Visibility="{x:Bind ViewModel.IsConnected, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                 </Grid>
-                <TextBlock
-                    Grid.Column="1"
-                    Text="{x:Bind ViewModel.DiagnosticsStatus, Mode=OneWay}"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    TextTrimming="CharacterEllipsis"
-                    MaxWidth="420"
-                    ToolTipService.ToolTip="{x:Bind ViewModel.DiagnosticsStatus, Mode=OneWay}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock x:Name="PlaybackState" Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind ViewModel.PlaybackStatus, Mode=OneWay}" AutomationProperties.LiveSetting="Polite"
+                        TextWrapping="Wrap" />
+                    <TextBlock Text="{x:Bind ViewModel.RouteLabel, Mode=OneWay}" TextTrimming="CharacterEllipsis"
+                        Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.RouteLabel, Mode=OneWay}" />
+                    <controls:VuMeterControl Height="12" Margin="0,3,0,0" ValueL="{x:Bind ViewModel.VuL, Mode=OneWay}"
+                        ValueR="{x:Bind ViewModel.VuR, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw"
+                        Visibility="{x:Bind ViewModel.IsNotStreaming, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}" />
+                    <TextBlock Foreground="{ThemeResource SystemFillColorCriticalBrush}" Style="{StaticResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap" Text="{x:Bind ViewModel.ClippingStatusLabel, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.IsClipping, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
+                <Button Grid.Column="2" MinWidth="174" MinHeight="42" Style="{StaticResource AccentButtonStyle}"
+                    AutomationProperties.Name="{x:Bind ViewModel.PlaybackAction, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.PlaybackCommand, Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="{x:Bind ViewModel.PlaybackGlyph, Mode=OneWay}" FontSize="16" />
+                        <TextBlock Text="{x:Bind ViewModel.PlaybackAction, Mode=OneWay}" />
+                    </StackPanel>
+                </Button>
             </Grid>
         </Border>
     </Grid>

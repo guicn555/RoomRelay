@@ -1,11 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
-using Microsoft.UI.Composition;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
+using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices;
 using SonosStreaming.App.ViewModels;
 using SonosStreaming.Core.State;
@@ -19,10 +18,10 @@ public sealed partial class MainWindow : Window
 {
     // Effective (96 DPI) pixels. The process is PerMonitorV2 (app.manifest), so
     // these go through ScaleForDpi before reaching Win32, which wants physical pixels.
-    private const int InitialWindowWidth = 855;
-    private const int InitialWindowHeight = 720;
-    private const int MinWindowWidth = 816;
-    private const int MinWindowHeight = 700;
+    private const int InitialWindowWidth = 880;
+    private const int InitialWindowHeight = 660;
+    private const int MinWindowWidth = 560;
+    private const int MinWindowHeight = 480;
     private const uint WM_GETMINMAXINFO = 0x0024;
     private static readonly UIntPtr MinSizeSubclassId = new(1);
 
@@ -45,9 +44,12 @@ public sealed partial class MainWindow : Window
         if (appWindow != null)
         {
             var dpi = PInvoke.GetDpiForWindow(new Windows.Win32.Foundation.HWND(Hwnd));
-            appWindow.Resize(new Windows.Graphics.SizeInt32(
-                ScaleForDpi(InitialWindowWidth, dpi),
-                ScaleForDpi(InitialWindowHeight, dpi)));
+            // Fit the work area even on a scaled laptop display with a visible taskbar.
+            var work = DisplayArea.GetFromWindowId(appWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            var width = Math.Min(ScaleForDpi(InitialWindowWidth, dpi), work.Width);
+            var height = Math.Min(ScaleForDpi(InitialWindowHeight, dpi), work.Height);
+            appWindow.MoveAndResize(new Windows.Graphics.RectInt32(
+                work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
             var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "sonos-streaming.ico");
             if (System.IO.File.Exists(iconPath))
             {
@@ -60,7 +62,7 @@ public sealed partial class MainWindow : Window
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        _titleBar = BuildTitleBar(vm);
+        _titleBar = BuildTitleBar();
         Grid.SetRow(_titleBar, 0);
         _root.Children.Add(_titleBar);
 
@@ -75,7 +77,7 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
     }
 
-    private Grid BuildTitleBar(MainViewModel vm)
+    private static Grid BuildTitleBar()
     {
         var bar = new Grid
         {
@@ -87,7 +89,19 @@ public sealed partial class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var icon = BuildTitleIcon();
+        const int iconSize = 24;
+        var icon = new Image
+        {
+            Width = iconSize,
+            Height = iconSize,
+            VerticalAlignment = VerticalAlignment.Center,
+            Source = new BitmapImage
+            {
+                DecodePixelType = DecodePixelType.Logical,
+                DecodePixelWidth = iconSize,
+                UriSource = new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "roomrelay-mark.png")),
+            },
+        };
         Grid.SetColumn(icon, 0);
         bar.Children.Add(icon);
 
@@ -102,91 +116,6 @@ public sealed partial class MainWindow : Window
         bar.Children.Add(title);
 
         return bar;
-    }
-
-    private static FrameworkElement BuildTitleIcon()
-    {
-        var icon = new Grid
-        {
-            Width = 20,
-            Height = 20,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
-        icon.Children.Add(new Border
-        {
-            Width = 20,
-            Height = 20,
-            CornerRadius = new CornerRadius(5),
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 12, 40, 78)),
-        });
-
-        icon.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle
-        {
-            Width = 3,
-            Height = 4,
-            Margin = new Thickness(4, 8, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 252, 255)),
-        });
-
-        icon.Children.Add(new Polygon
-        {
-            Points =
-            {
-                new Windows.Foundation.Point(7, 8),
-                new Windows.Foundation.Point(10, 5),
-                new Windows.Foundation.Point(10, 15),
-                new Windows.Foundation.Point(7, 12),
-            },
-            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 248, 252, 255)),
-        });
-
-        icon.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-        {
-            Data = ArcGeometry(new Windows.Foundation.Point(11.5, 7.2), new Windows.Foundation.Point(11.5, 12.8), new Windows.Foundation.Size(4, 4)),
-            Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 76, 235, 205)),
-            StrokeThickness = 1.8,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-        });
-
-        icon.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
-        {
-            Data = ArcGeometry(new Windows.Foundation.Point(13.2, 5.3), new Windows.Foundation.Point(13.2, 14.7), new Windows.Foundation.Size(6.4, 6.4)),
-            Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(230, 140, 226, 255)),
-            StrokeThickness = 1.4,
-            StrokeStartLineCap = PenLineCap.Round,
-            StrokeEndLineCap = PenLineCap.Round,
-        });
-
-        icon.Children.Add(new Ellipse
-        {
-            Width = 3.5,
-            Height = 3.5,
-            Margin = new Thickness(14.5, 8.25, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 76, 235, 205)),
-        });
-
-        return icon;
-    }
-
-    private static PathGeometry ArcGeometry(Windows.Foundation.Point start, Windows.Foundation.Point end, Windows.Foundation.Size size)
-    {
-        var figure = new PathFigure { StartPoint = start };
-        figure.Segments.Add(new ArcSegment
-        {
-            Point = end,
-            Size = size,
-            SweepDirection = SweepDirection.Clockwise,
-        });
-
-        var geometry = new PathGeometry();
-        geometry.Figures.Add(figure);
-        return geometry;
     }
 
     private void ApplyTheme(ThemePreference preference)
@@ -240,7 +169,9 @@ public sealed partial class MainWindow : Window
     {
         var appWindow = GetAppWindow();
         appWindow?.Show();
-        PInvoke.ShowWindow(new Windows.Win32.Foundation.HWND(Hwnd), SHOW_WINDOW_CMD.SW_RESTORE);
+        // SW_RESTORE would also un-maximize a window that was maximized when hidden.
+        if (appWindow?.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            PInvoke.ShowWindow(new Windows.Win32.Foundation.HWND(Hwnd), SHOW_WINDOW_CMD.SW_RESTORE);
         PInvoke.SetForegroundWindow(new Windows.Win32.Foundation.HWND(Hwnd));
     }
 

@@ -3,7 +3,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/guicn555/RoomRelay)](https://github.com/guicn555/RoomRelay/releases)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
-[![Windows App SDK](https://img.shields.io/badge/Windows%20App%20SDK-2.0-0078D4)](https://learn.microsoft.com/windows/apps/windows-app-sdk/)
+[![Windows App SDK](https://img.shields.io/badge/Windows%20App%20SDK-2.7.2-0078D4)](https://learn.microsoft.com/windows/apps/windows-app-sdk/)
 
 RoomRelay is an open-source Windows app for streaming system audio or a
 single application's audio to Sonos speakers on your local network.
@@ -24,12 +24,11 @@ Download the latest release from the [releases page](https://github.com/guicn555
 - **Windows on ARM** (Snapdragon, Surface Pro X, etc.): installer
   (`RoomRelay-Setup-…-win-arm64-full.exe`) or portable ZIP
   (`RoomRelay-…-win-arm64-full.zip`).
-- A `-light` variant of each is also published; it omits the bundled Windows App
-  Runtime and requires the matching framework package to be installed separately.
+- Choose a `-light` variant only if you already have the .NET 10 and Windows
+  App Runtime dependencies for your architecture.
 - `SHA256SUMS.txt` lists checksums for every artifact.
 
-The full release build bundles the app and .NET runtime. It uses the installed
-Windows App Runtime framework package on Windows.
+The full release build bundles both runtimes.
 
 ## Why RoomRelay?
 
@@ -61,7 +60,7 @@ awkward. RoomRelay gives that use case a native, open-source Windows app.
   idle PC cannot slowly starve the speaker's buffer.
 - Per-application format and latency preferences are remembered when the app
   session appears again.
-- Tray icon with show/quit actions and close-to-tray behavior.
+- Choose a room, start or stop streaming and adjust room volume from the tray.
 - Single-instance behavior: launching RoomRelay again restores the existing
   window instead of opening a duplicate instance.
 - No FFmpeg, no NAudio, and no third-party audio runtime dependency. AAC
@@ -93,8 +92,8 @@ speaker compatibility reports, and setup notes belong in
 
 ### Reporting issues
 
-RoomRelay can create a diagnostics package from the app. Use **Create package**
-in the Diagnostics section, or right-click the tray icon and choose **Create
+RoomRelay can create a diagnostics package from the app. Use **Help → Create
+diagnostics package**, or right-click the tray icon and choose **Create
 diagnostics package**. Attach that ZIP when reporting discovery, streaming, or
 per-application capture problems.
 
@@ -114,10 +113,8 @@ folder** for manual access.
 | **Architecture** | x64 or ARM64 | x64 or ARM64 |
 | **Runtime** | Bundled in the `-full` artifacts | Bundled in the `-full` artifacts |
 
-RoomRelay targets **.NET 10** and **WinUI 3** via the **Windows App SDK 2.0**.
-The `-full` release artifacts carry the .NET runtime, so only the Windows App
-Runtime framework package is resolved from the system, and Windows 11 normally
-already has it. The `-light` artifacts omit the bundled runtime.
+RoomRelay targets **.NET 10** and **WinUI 3** via the **Windows App SDK 2.7.2**.
+For a first install, choose the `-full` build.
 
 > **Minimal dependencies.** There is no FFmpeg, no NAudio, and no third-party
 > audio runtime. Capture, resampling, and AAC encoding all go through Windows
@@ -136,6 +133,13 @@ already has it. The `-light` artifacts omit the bundled runtime.
 
 Install RoomRelay from the installer, or extract the ZIP and run
 `RoomRelay.exe`. Settings are stored in `%APPDATA%\RoomRelay`.
+
+1. Choose **Whole system** or **Per application**. For one app, play audio
+   in it and select it from the list.
+2. Pick a Sonos room or group. **Room volume** controls the speakers.
+   **Mute PC output** silences all apps on the default Windows output.
+3. Select **Start streaming** in the bottom bar. You can cancel while
+   connecting or stop playback from the same bar or the tray menu.
 
 > Prefer an installer? See [`csharp/installer/`](csharp/installer/) for an
 > [Inno Setup](https://jrsoftware.org/isinfo.php) script that builds a
@@ -225,14 +229,14 @@ migrates it to WAV PCM on startup. See
   This preference is saved. Both PC and Sonos may play with a delay between them.
   Mute affects all local apps, even during per-application capture.
 - To keep the PC muted on supported Windows builds, try **Whole system →
-  Capture all outputs (compatibility mode)**. This uses process loopback
+  Capture all outputs**. This uses process loopback
   excluding RoomRelay instead of the default endpoint. It can capture apps
   on **all** outputs, including calls and notifications. Only the default
   output is muted. This option resets on launch and does not apply to
   per-application capture. Sonos buffering still adds playback delay.
 - For `0x88890004`, RoomRelay retries the default output once. If Windows still
   reports it unavailable, choose an active output in Windows Sound settings
-  and press **Start**. Changing the playback device during system capture
+  and press **Start streaming**. Changing the playback device during system capture
   requires restarting the stream.
 
 ### Per-application capture
@@ -250,7 +254,7 @@ migrates it to WAV PCM on startup. See
   normally hides. These entries can help diagnose empty-list reports, but some
   of them may still fail Windows process-loopback capture.
 - If app capture fails, RoomRelay stops. Select **Whole system** and press
-  **Start** only if you intend to share all PC audio, including calls and alerts.
+  **Start streaming** only if you intend to share all PC audio, including calls and alerts.
 - RoomRelay remembers the last selected app by process name and restores that
   app's preferred format and latency mode when it appears again.
 - Diagnostics packages include the latest per-app enumeration counts, including
@@ -305,17 +309,17 @@ migrates it to WAV PCM on startup. See
 
 WinUI 3 window with Mica backdrop and declarative XAML UI:
 
-- Speaker list with Rescan and auto-select on launch (last speaker
+- Room picker with Rescan, Add by IP and auto-select on launch (last speaker
   remembered by UDN).
 - Grouped rooms and stereo pairs are shown as one selectable Sonos playback
   target because Sonos accepts playback commands on the group coordinator.
 - Source picker: **Whole system** or **Per application** (combo
   populates from active audio sessions, refreshed every 2 s).
-- Start / Stop with `ProgressRing` busy state and mutual disable.
-- Stream volume (0–8× with soft clip), balance, per-channel L/R gain with
-  Link, 3-band EQ, per-channel delay — all in collapsible `Expander`
-  sections. These are RoomRelay DSP controls; they do not change Sonos device
-  volume or tone.
+- A fixed playback bar shows the source, destination, status and playback action.
+- **Sound and delay** includes the format, latency mode, stream gain
+  (0–8× with soft clip), balance and per-channel delay. **Levels and EQ**
+  includes the input spectrum, linked or independent channel gain and three
+  EQ bands. These controls change the stream before it reaches Sonos.
 - Sonos device volume can be refreshed and applied separately through Sonos
   `GroupRenderingControl`, so changing it moves every room in the group while
   preserving their relative levels. Players that do not expose the group
@@ -324,7 +328,13 @@ WinUI 3 window with Mica backdrop and declarative XAML UI:
 - Live VU meter and spectrum analyzer (Win2D, 30 fps).
 - `InfoBar` error notification when the pipeline crashes or the audio
   endpoint format changes.
-- Tray icon with Show / Quit; close-to-tray on window X.
+- Right-click the tray icon to see the source and destination. While idle,
+  use **Choose room** to select a room or rescan. **Start streaming** checks
+  the speaker, group membership and selected app before sharing audio.
+  If the selection is stale, RoomRelay opens the window so you can review it.
+- Use **Cancel** while connecting or **Stop streaming** during playback.
+  **Room volume** lets you refresh the level or change it in steps of five.
+  Stop streaming before choosing a different room.
 - All slider positions and the last speaker persist to
   `%APPDATA%\RoomRelay\settings.json` with debounced disk writes
   (no more hundreds of file writes per slider drag).
@@ -347,8 +357,8 @@ WinUI 3 window with Mica backdrop and declarative XAML UI:
 ### Prerequisites
 
 - **.NET 10 SDK**.
-- **Windows App Runtime 2.0** framework package (run
-  `Get-AppxPackage *WindowsAppRuntime.2.0*` to check).
+- **Windows App Runtime 2.x** framework package (run
+  `Get-AppxPackage Microsoft.WindowsAppRuntime.2` to check).
 - That's it — no extra DLLs to drop in.
 
 ### Build & run
